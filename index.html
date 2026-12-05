@@ -315,7 +315,11 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="chips" id="histWho"></div>
       <div class="hfil">
         <select id="histStep" class="input"><option value="">Semua langkah</option></select>
-        <input id="histDate" type="date" class="input" title="Tarikh rekod">
+        <select id="histMonth" class="input"><option value="">Semua bulan</option></select>
+      </div>
+      <div class="hfil" style="margin-top:0">
+        <input id="histDate" type="date" class="input" title="Tarikh tertentu (pilihan)">
+        <button class="btn ghost" id="histClear" style="min-height:46px">Kosongkan penapis</button>
       </div>
       <div class="search"><input id="histQ" class="input" placeholder="Cari produk / bahan / nota…"></div>
       <p class="muted" id="histNote" style="font-size:12px;margin:6px 2px"></p>
@@ -603,7 +607,7 @@ function histFromRecent(){
   return (D&&D.recent||[]).map(r=>[null,r.time||'',r.date,r.step,r.id,r.name,r.qty,String(r.by||'').replace(/\s*\((app|sheet|pembetulan)\)\s*$/i,''),r.note||'']);
 }
 async function loadHist(){
-  try{ const j=await call('history'); HIST=j.history; HISTERR=''; }
+  try{ const j=await call('history',{limit:5000}); HIST=j.history; HISTERR=''; }
   catch(e){ HIST=null; HISTERR=e.message; }
   renderLog();
 }
@@ -627,8 +631,11 @@ function renderLog(){
   $$('#histWho button').forEach(b=>b.onclick=()=>{histWho=b.dataset.w; histShow=40; renderLog();});
   const sel=$('#histStep'), cur=sel.value, steps=[...new Set(rows.map(r=>r[3]).filter(Boolean))].sort();
   sel.innerHTML='<option value="">Semua langkah</option>'+steps.map(x=>`<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
-  const st=sel.value, dt=$('#histDate').value, q=$('#histQ').value.trim().toLowerCase();
-  const f=rows.filter(r=>(!histWho||r[7]===histWho)&&(!st||r[3]===st)&&(!dt||r[2]===dt)
+  const ms=$('#histMonth'), curM=ms.value, BL=['Januari','Februari','Mac','April','Mei','Jun','Julai','Ogos','September','Oktober','November','Disember'];
+  const months=[...new Set(rows.map(r=>String(r[2]||'').slice(0,7)).filter(x=>/^\d{4}-\d{2}$/.test(x)))].sort().reverse();
+  ms.innerHTML='<option value="">Semua bulan</option>'+months.map(m=>`<option value="${m}" ${m===curM?'selected':''}>${BL[+m.slice(5)-1]} ${m.slice(0,4)}</option>`).join('');
+  const st=sel.value, mo=ms.value, dt=$('#histDate').value, q=$('#histQ').value.trim().toLowerCase();
+  const f=rows.filter(r=>(!histWho||r[7]===histWho)&&(!st||r[3]===st)&&(!mo||String(r[2]).slice(0,7)===mo)&&(!dt||r[2]===dt)
     &&(!q||(r[5]+' '+r[4]+' '+r[8]).toLowerCase().includes(q)));
 
   // ringkasan return ikut platform
@@ -658,7 +665,7 @@ function renderLog(){
   $('#histMore').classList.toggle('hidden',groups.length<=histShow);
   $('#histNote').textContent = HISTERR
     ? 'Hanya 60 rekod terakhir dipaparkan. (Sejarah penuh perlu kemas kini Apps Script: '+HISTERR+')'
-    : HIST ? `${f.length} rekod · ${groups.length} sesi simpan · tekan untuk lihat item` : 'Memuatkan sejarah…';
+    : HIST ? `${f.length} rekod · jumlah ${fmt(f.reduce((a,r)=>a+(Number(r[6])||0),0))} unit · ${groups.length} sesi simpan · tekan untuk lihat item` : 'Memuatkan sejarah…';
 }
 
 // ---------------------------------------------------------- request beli
@@ -1061,7 +1068,9 @@ $$('#tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
 $$('#bakiSeg button').forEach(b=>b.onclick=()=>{bakiView=b.dataset.v; renderBaki();});
 $('#bakiSearch').oninput=renderBaki;
 $('#histStep').onchange=()=>{histShow=40; renderLog();};
-$('#histDate').onchange=()=>{histShow=40; renderLog();};
+$('#histDate').onchange=()=>{ $('#histMonth').value=''; histShow=40; renderLog(); };
+$('#histMonth').onchange=()=>{ $('#histDate').value=''; histShow=40; renderLog(); };
+$('#histClear').onclick=()=>{ histWho=''; $('#histStep').value=''; $('#histMonth').value=''; $('#histDate').value=''; $('#histQ').value=''; histShow=40; renderLog(); };
 $('#histQ').oninput=()=>{histShow=40; renderLog();};
 $('#histMore').onclick=()=>{histShow+=40; renderLog();};
 $('#itemSearch').oninput=renderItems;
