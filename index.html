@@ -288,6 +288,12 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
         <div class="search"><input id="itemSearch" class="input" placeholder="Cari item…"></div>
         <div id="items"></div>
       </div>
+      <div class="card hidden" id="kmpCard">
+        <label class="f">Kempen <span style="color:var(--bad)">*wajib</span></label>
+        <select id="kmpSel" class="input"></select>
+        <div id="kmpInfo" class="hint" style="margin-top:8px"></div>
+        <button class="btn ghost sm" id="kmpNew" style="margin-top:8px">+ Kempen baru</button>
+      </div>
       <div class="card hidden" id="retCard">
         <label class="f">Platform return <span style="color:var(--bad)">*wajib</span></label>
         <div class="chips wrap" id="retPlat"></div>
@@ -354,9 +360,11 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v20 · SOP</b></div>
+        <div class="sum"><span>Versi app</span><b>v21 · Kempen</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
+        <div style="height:8px"></div>
+        <button class="btn ghost" id="kmpReportBtn">🎁 Laporan kempen &amp; kos gift</button>
         <div style="height:12px"></div>
         <button class="btn ghost" id="switchUser">Tukar nama staf</button>
         <div style="height:8px"></div>
@@ -430,6 +438,8 @@ const STEPS = [
    hint:'Isi jumlah sebenar yang dikira. Baki app akan reset kepada nombor ini. Buat selepas semua rekod hari ini dimasukkan.'},
   {k:'Guna bahan',  t:'Guna bahan',   s:'Rosak / packing', kind:'bahan',
    hint:'Untuk bahan rosak dan bahan packing (flyers, parcel, cellotape). Fridge magnet untuk Set Sinaran ditolak automatik.'},
+  {k:'Gift kempen', t:'Gift kempen',  s:'Free untuk kempen', kind:'produk', head:true,
+   hint:'Produk FREE untuk kempen (kos syarikat). Pilih kempen, isi jumlah gift keluar hari itu. Gift ini JANGAN dimasukkan dalam Stock out.'},
   {k:'Terima bahan',t:'Terima bahan', s:'Barang dari supplier', kind:'bahan',
    hint:'Rekod setiap kali bahan baru sampai. Kalau ada Request, guna tab Beli → Terima barang. Pati & minyak dalam ml: 5 kg = 5000.'}
 ];
@@ -500,6 +510,93 @@ function renderAll(){
   by.innerHTML=(D.staff||[]).map(s=>`<option ${s.name===me?'selected':''}>${esc(s.name)}</option>`).join('');
   renderSteps(); renderItems(); renderBaki(); renderLog(); renderTasks(); renderSopGrid();
 }
+// ---------------------------------------------------------- kempen & gift
+const KMP=()=>(D&&D.kempen)||[];
+const kmpById=id=>KMP().find(k=>k.id===id);
+const nameOf2=id=>{ const p=(D&&D.produk||[]).find(x=>x.id===id); return p?p.name:id; };
+function activeKempen(k){ return KMP().filter(x=>x.from<=k&&k<=x.to); }
+function renderKmp(){
+  const show=step.k==='Gift kempen'; $('#kmpCard').classList.toggle('hidden',!show); if(!show) return;
+  const d=$('#date').value||today(), sel=$('#kmpSel'), cur=sel.value;
+  const L=KMP().slice().sort((a,b)=>{ const aa=a.from<=d&&d<=a.to, bb=b.from<=d&&d<=b.to; return aa===bb?(a.from<b.from?1:-1):(aa?-1:1); });
+  sel.innerHTML='<option value="">— pilih kempen —</option>'+L.map(k=>`<option value="${esc(k.id)}" ${k.id===cur?'selected':''}>${esc(k.name)} (${dmy(k.from)}–${dmy(k.to)})${k.from<=d&&d<=k.to?' · aktif':''}</option>`).join('');
+  if(!cur){ const a=L.find(k=>k.from<=d&&d<=k.to); if(a) sel.value=a.id; }
+  const k=kmpById(sel.value);
+  let info='';
+  if(k){ info=`<b>${esc(k.name)}</b> · ${dmy(k.from)}–${dmy(k.to)}${k.syarat?' · '+esc(k.syarat):''}<br>Gift: ${k.gifts.map(g=>esc(nameOf2(g))).join(', ')}`;
+    if(d<k.from||d>k.to) info+=`<br><b style="color:var(--bad)">Tarikh ${dmy(d)} di luar tempoh kempen.</b>`;
+    if(k.trigger&&D.sop&&D.sop.done&&D.sop.done[d]&&D.sop.done[d]['Stock out']) info+=`<br>Semak: ${esc(nameOf2(k.trigger))} keluar pada ${dmy(d)} — bandingkan dengan jumlah gift.`;
+  }
+  $('#kmpInfo').innerHTML=info||'Pilih kempen. Tiada? Tekan "+ Kempen baru".';
+  $('#kmpInfo').classList.toggle('hidden',false);
+  $('#kmpNew').classList.toggle('hidden',!isHead(meName()));
+}
+function kmpNewModal(){
+  const P=(D.produk||[]);
+  $('#sheet').innerHTML=`<h2>Kempen baru</h2><p class="muted" style="margin-top:-6px">Contoh: Beli Set Sinaran free Sabun Segak</p>
+    <label class="f">Nama kempen</label><input id="kmName" class="input" placeholder="cth: Sinaran Free Sabun Dis">
+    <div style="height:10px"></div>
+    <div class="row"><div><label class="f">Mula</label><input id="kmFrom" type="date" class="input" value="${today()}"></div>
+      <div><label class="f">Tamat</label><input id="kmTo" type="date" class="input" value="${today()}"></div></div>
+    <div style="height:10px"></div>
+    <label class="f">Syarat (pilihan)</label><input id="kmSyarat" class="input" placeholder="cth: Beli 1 Set Sinaran">
+    <div style="height:10px"></div>
+    <label class="f">Produk yang dibeli (pilihan — untuk semak jumlah gift)</label>
+    <select id="kmTrig" class="input"><option value="">— tiada —</option>${P.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>
+    <div style="height:10px"></div>
+    <label class="f">Produk gift (free)</label>
+    <div id="kmGifts">${P.filter(x=>!/ikut order/i.test(x.group)).map(x=>`<label class="sum" style="cursor:pointer"><span>${esc(x.name)}</span><input type="checkbox" value="${esc(x.id)}"></label>`).join('')}</div>
+    <div style="height:10px"></div>
+    <label class="f">Nota (pilihan)</label><input id="kmNote" class="input" placeholder="cth: Arahan Dato, had 100 unit">
+    <div style="height:14px"></div>
+    <button class="btn" id="kmSend">Cipta kempen</button><div style="height:8px"></div>
+    <button class="btn ghost" id="kmBack">Kembali</button>`;
+  $('#modal').classList.remove('hidden');
+  $('#kmBack').onclick=()=>$('#modal').classList.add('hidden');
+  $('#kmSend').onclick=async()=>{
+    const gifts=$$('#kmGifts input:checked').map(x=>x.value);
+    const o={name:$('#kmName').value.trim(),from:$('#kmFrom').value,to:$('#kmTo').value,syarat:$('#kmSyarat').value,trigger:$('#kmTrig').value,gifts,note:$('#kmNote').value,by:meName()};
+    if(!o.name) return toast('Isi nama kempen',true);
+    if(!gifts.length) return toast('Pilih produk gift',true);
+    if(!o.from||!o.to||o.to<o.from) return toast('Semak tarikh',true);
+    const b=$('#kmSend'); b.disabled=true; b.innerHTML='<span class="spin"></span>Menyimpan…';
+    try{ const j=await call('kempen',o); $('#modal').classList.add('hidden'); toast('✓ Kempen dicipta'); await load(true); $('#kmpSel').value=j.result.id; renderKmp(); }
+    catch(e){ b.disabled=false; b.textContent='Cuba lagi'; toast(e.message,true); }
+  };
+}
+async function kmpReport(){
+  $('#sheet').innerHTML='<h2>Laporan kempen</h2><p class="muted center"><span class="spin"></span> Mengira…</p>';
+  $('#modal').classList.remove('hidden');
+  let rows=[];
+  try{ const j=await call('history',{limit:5000}); rows=j.history.rows; }catch(e){ $('#sheet').innerHTML=`<h2>Laporan kempen</h2><p class="muted">${esc(e.message)}</p><button class="btn ghost" onclick="$('#modal').classList.add('hidden')">Tutup</button>`; return; }
+  const P={}; (D.produk||[]).forEach(p=>P[p.id]=p);
+  const kmpOf=n=>{ const m=/Kempen:\s*([^·]+)/.exec(n||''); return m?m[1].trim():''; };
+  const L=KMP().slice().sort((a,b)=>a.from<b.from?1:-1);
+  const t=today(); let html='<h2>Laporan kempen</h2>';
+  if(!L.length) html+='<p class="muted">Belum ada kempen. Cipta di Rekod → Gift kempen → + Kempen baru.</p>';
+  let gCost=0;
+  L.forEach(k=>{
+    const g={}; let tot=0;
+    rows.forEach(r=>{ if(r[3]==='Gift kempen'&&kmpOf(r[8]).toLowerCase()===k.name.toLowerCase()){ g[r[4]]=(g[r[4]]||0)+(Number(r[6])||0); tot+=Number(r[6])||0; } });
+    let trig=0; if(k.trigger) rows.forEach(r=>{ if(r[3]==='Stock out'&&r[4]===k.trigger&&r[2]>=k.from&&r[2]<=k.to) trig+=Number(r[6])||0; });
+    let cost=0, val=0, noCost=false;
+    const lines=Object.keys(g).map(id=>{ const p=P[id]||{}; const c=p.cost!=null?p.cost*g[id]:null; if(c==null) noCost=true; else cost+=c; val+=(p.price||0)*g[id];
+      return `<div class="sum"><span>${esc(p.name||id)}</span><b>${fmt(g[id])} unit${c!=null?' · RM'+c.toFixed(2):''}</b></div>`; }).join('');
+    gCost+=cost;
+    const stt=t<k.from?'<span class="pill new">Akan datang</span>':t>k.to?'<span class="pill na">Tamat</span>':'<span class="pill ok">Aktif</span>';
+    html+=`<div class="card" style="margin-bottom:10px"><div class="sum" style="border:0"><span><b>${esc(k.name)}</b><br><span class="muted" style="font-size:12px">${dmy(k.from)} – ${dmy(k.to)}${k.syarat?' · '+esc(k.syarat):''}</span></span>${stt}</div>
+      ${lines||'<p class="muted" style="font-size:13px">Belum ada gift direkod.</p>'}
+      <div class="sum"><span>Jumlah gift</span><b>${fmt(tot)} unit</b></div>
+      <div class="sum"><span>Kos syarikat (kos seunit)</span><b>${tot?'RM'+cost.toFixed(2):'—'}${noCost?' *':''}</b></div>
+      <div class="sum"><span>Nilai harga jual</span><b>${tot?'RM'+fmt(val):'—'}</b></div>
+      ${k.trigger?`<div class="sum"><span>${esc(nameOf2(k.trigger))} keluar dalam tempoh</span><b>${fmt(trig)}</b></div>${tot&&trig&&tot!==trig?`<div class="hint warn">Gift (${fmt(tot)}) tak sama dengan ${esc(nameOf2(k.trigger))} keluar (${fmt(trig)}) — semak.</div>`:''}`:''}
+      ${noCost?'<p class="muted" style="font-size:11px">* Kos seunit belum diisi untuk sebahagian produk (sheet Produk, lajur K).</p>':''}</div>`;
+  });
+  if(L.length) html+=`<div class="sum"><span><b>Jumlah kos gift semua kempen</b></span><b>RM${gCost.toFixed(2)}</b></div>`;
+  html+='<div style="height:12px"></div><button class="btn ghost" id="kmRClose">Tutup</button>';
+  $('#sheet').innerHTML=html; $('#kmRClose').onclick=()=>$('#modal').classList.add('hidden');
+}
+
 // ---------------------------------------------------------- SOP: tugasan harian, cuti & serah tugas
 const SOP_START=(window.DHIA_CONFIG&&DHIA_CONFIG.SOP_START)||'2026-12-01';
 const SUP_START=(window.DHIA_CONFIG&&DHIA_CONFIG.SUP_START)||'2026-12-06'; // semakan Head mula
@@ -509,7 +606,8 @@ const DUTY={ // tugas -> langkah rekod yang menandakan siap
   'Guna bahan':{step:'Guna bahan',t:'Guna bahan packing'},
   'Terima bahan':{step:'Terima bahan',t:'Terima bahan'},
   'Kira stok mingguan':{step:'Kira stok',t:'Kira stok mingguan (Khamis)',weekly:4},
-  'Semak SOP':{t:'Semak SOP pasukan',sup:true}
+  'Semak SOP':{t:'Semak SOP pasukan',sup:true},
+  'Gift kempen':{step:'Gift kempen',t:'Rekod gift kempen',kmp:true}
 };
 const LEAVE_WHY=['Cuti','MC / Sakit','Kecemasan','Kursus / luar','Lain-lain'];
 const addD=(k,n)=>{ const d=new Date(k+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
@@ -517,7 +615,7 @@ const dow=k=>new Date(k+'T12:00:00Z').getUTCDay();
 const meName=()=>store.get('me','');
 const staffOf=n=>(D&&D.staff||[]).find(s=>s.name===n)||{};
 const isHead=n=>/head operasi|admin|pemilik/i.test(staffOf(n).role||'');
-function dutyDue(duty,k){ const d=DUTY[duty]; if(!d) return false; return d.weekly!=null?dow(k)===d.weekly:true; }
+function dutyDue(duty,k){ const d=DUTY[duty]; if(!d) return false; if(d.kmp) return activeKempen(k).length>0; return d.weekly!=null?dow(k)===d.weekly:true; }
 function stLatest(k,duty){ // status terkini utk (tarikh,tugas)
   const L=(D&&D.sop&&D.sop.status||[]).filter(x=>x.date===k&&x.duty===duty&&x.kind!=='Semakan lengkap');
   return L.sort((a,b)=>a.time<b.time?1:-1)[0]||null;
@@ -535,14 +633,17 @@ function dutyState(owner,duty,k){
   return {s:k>=today()?'today':'open'};
 }
 function dutyDates(duty){ const out=[], t=today(), sup=DUTY[duty]&&DUTY[duty].sup; for(let k=sup?SUP_START:SOP_START;k<=t;k=addD(k,1)) if(dutyDue(duty,k)&&!(sup&&k>=t)) out.push(k); return out; }
-function teamDuties(){ const L=[]; (D&&D.staff||[]).forEach(s=>(s.duties||[]).forEach(d=>{ if(DUTY[d]) L.push({owner:s.name,duty:d}); })); return L; }
+function teamDuties(){ const L=[]; (D&&D.staff||[]).forEach(s=>(s.duties||[]).forEach(d=>{ if(DUTY[d]) L.push({owner:s.name,duty:d}); }));
+  if(KMP().length){ const h=(D.staff||[]).find(s=>/head operasi/i.test(s.role||''))||(D.staff||[]).find(s=>isHead(s.name)); if(h&&!L.find(x=>x.owner===h.name&&x.duty==='Gift kempen')) L.push({owner:h.name,duty:'Gift kempen'}); }
+  return L; }
 // semua tugas pasukan untuk tarikh k sudah selesai/diurus?
 function teamClear(k){ return teamDuties().filter(x=>!DUTY[x.duty].sup&&dutyDue(x.duty,k)).every(x=>{ const st=dutyState(x.owner,x.duty,k); return st.s==='done'||st.s==='none'; }); }
 
 function myTasks(){
   const me=meName(), L=[];
   if(!D||!D.sop) return L;
-  (staffOf(me).duties||[]).forEach(duty=>{ if(!DUTY[duty]) return;
+  const myD=teamDuties().filter(x=>x.owner===me).map(x=>x.duty);
+  myD.forEach(duty=>{ if(!DUTY[duty]) return;
     dutyDates(duty).forEach(k=>{ const st=dutyState(me,duty,k);
       if(st.s==='open'||st.s==='today'||(st.s==='handed'&&st.to===me)) L.push({owner:me,duty,k,st}); });
   });
@@ -560,7 +661,8 @@ function renderTasks(){
   const L=myTasks(), late=L.filter(t=>t.st.s!=='today').length;
   $('#taskBadge').innerHTML=L.length?`<span class="pill ${late?'neg':'buy'}">${late?late+' tertunggak':'hari ini'}</span>`:'<span class="pill ok">✓ semua lengkap</span>';
   $('#taskList').innerHTML=L.map((t,i)=>{
-    const d=DUTY[t.duty], lbl=t.k===today()?'hari ini':dmy(t.k)+' ('+['Ahd','Isn','Sel','Rab','Kha','Jum','Sab'][dow(t.k)]+')';
+    const d=Object.assign({},DUTY[t.duty]); if(d.kmp) d.t='Gift kempen: '+activeKempen(t.k).map(k=>k.name).join(', ');
+    const lbl=t.k===today()?'hari ini':dmy(t.k)+' ('+['Ahd','Isn','Sel','Rab','Kha','Jum','Sab'][dow(t.k)]+')';
     const sub=t.fromOther?`Diserah oleh ${esc(t.owner)} (${esc(t.st.kind)})`:t.st.s==='today'?'Isi sebelum balik':'Belum diisi — tertunggak';
     let acts='';
     if(d.sup) acts=`<button class="pri" data-a="sup" data-i="${i}">Semak</button>`;
@@ -691,6 +793,7 @@ function renderRet(){
 }
 function fullNote(){
   const n=$('#note').value.trim();
+  if(step.k==='Gift kempen'){ const k=kmpById($('#kmpSel').value); return ['Kempen: '+(k?k.name:''),n].filter(Boolean).join(' · '); }
   if(step.k!=='Masuk balik') return n;
   const o=$('#retOrder').value.trim();
   return ['Platform: '+retPlat, retWhy?'Sebab: '+retWhy:'', o?'Order: '+o:'', n].filter(Boolean).join(' · ');
@@ -698,7 +801,7 @@ function fullNote(){
 const platOf=note=>{ const m=/Platform:\s*([^·]+)/.exec(note||''); return m?m[1].trim():'Tidak dinyatakan'; };
 
 function renderSteps(){
-  $('#steps').innerHTML=STEPS.map((s,i)=>`<button class="step ${s.k===step.k?'on':''}" data-i="${i}"><b>${s.t}</b><span>${s.s}</span></button>`).join('');
+  $('#steps').innerHTML=STEPS.map((s,i)=>(s.head&&!isHead(meName())&&step.k!==s.k)?'':`<button class="step ${s.k===step.k?'on':''}" data-i="${i}"><b>${s.t}</b><span>${s.s}</span></button>`).join('');
   $$('#steps .step').forEach(b=>b.onclick=()=>{
     const ns=STEPS[+b.dataset.i];
     if(ns.k!==step.k && Object.keys(qty).length && !confirm('Tukar langkah? Kuantiti yang diisi akan dikosongkan.')) return;
@@ -707,7 +810,9 @@ function renderSteps(){
   });
   const h=$('#stepHint'); h.textContent=step.hint; h.className='hint'+(step.warn?' warn':'');
   $('#submitBtn').textContent=step.k+' · semak & hantar';
-  renderRet();
+  const ak=activeKempen($('#date').value||today());
+  if(step.k==='Stock out'&&ak.length) h.innerHTML=esc(step.hint)+'<br><b>🎁 Kempen aktif: '+ak.map(k=>esc(k.name)).join(', ')+'.</b> Gift '+ak.map(k=>esc(k.gifts.map(nameOf).join(', '))).join(' / ')+' JANGAN masuk Stock out — Zulima rekod di Gift kempen.';
+  renderRet(); renderKmp();
 }
 function itemsFor(kind){
   if(!D) return [];
@@ -986,6 +1091,7 @@ function goRecord(k,id){
 
 // ---------------------------------------------------------- submit
 function review(){
+  if(step.k==='Gift kempen' && !kmpById($('#kmpSel').value)){ toast('Pilih kempen dulu',true); $('#kmpCard').scrollIntoView({behavior:'smooth',block:'center'}); return; }
   if(step.k==='Masuk balik' && !retPlat){ toast('Pilih platform return dulu',true); $('#retCard').scrollIntoView({behavior:'smooth',block:'center'}); return; }
   const all=itemsFor(step.kind); const byId={}; all.forEach(x=>byId[x.id]=x);
   const rows=Object.keys(qty).map(id=>({id,qty:Number(qty[id]),name:(byId[id]||{}).name||id,baki:(byId[id]||{}).baki}));
@@ -1273,6 +1379,10 @@ $('#histMonth').onchange=()=>{ $('#histDate').value=''; histShow=40; renderLog()
 $('#histClear').onclick=()=>{ histWho=''; $('#histStep').value=''; $('#histMonth').value=''; $('#histDate').value=''; $('#histQ').value=''; histShow=40; renderLog(); };
 $('#histQ').oninput=()=>{histShow=40; renderLog();};
 $('#leaveBtn').onclick=()=>leaveModal();
+$('#kmpNew').onclick=kmpNewModal;
+$('#kmpSel').onchange=renderKmp;
+$('#kmpReportBtn').onclick=kmpReport;
+$('#date').addEventListener('change',()=>{ renderSteps(); });
 $('#histMore').onclick=()=>{histShow+=40; renderLog();};
 $('#itemSearch').oninput=renderItems;
 $('#submitBtn').onclick=review;

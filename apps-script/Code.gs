@@ -24,7 +24,8 @@ const STEPS = {
   'Masuk balik':  'produk',   // RETURN pelanggan sahaja (bukan baki)
   'Guna bahan':   'bahan',    // rosak / packing / manual
   'Terima bahan': 'bahan',    // barang sampai dari supplier
-  'Kira stok':    'semua'     // kiraan fizikal: reset baki
+  'Kira stok':    'semua',    // kiraan fizikal: reset baki
+  'Gift kempen':  'produk'    // produk free untuk kempen (kos syarikat) — nota wajib "Kempen: <nama>"
 };
 
 function doGet(e)  { return handle_((e && e.parameter) || {}); }
@@ -45,6 +46,7 @@ function handle_(p) {
       case 'request':  return json_({ ok: true, result: createRequest_(p) });
       case 'reqstatus':return json_({ ok: true, result: setReqStatus_(p) });
       case 'admin':  checkAdmin_(p.adminPin); return json_({ ok: true });
+      case 'kempen': return json_({ ok: true, result: createKempen_(p) });
       case 'status': return json_({ ok: true, result: setStatus_(p) });
       case 'history':return json_({ ok: true, history: getHistory_(p) });
       case 'dash':   checkAdmin_(p.adminPin); return json_({ ok: true, dash: getDash_(p) });
@@ -183,12 +185,14 @@ function num_(v) { const n = Number(v); return isFinite(n) ? n : null; }
 function getData_() {
   const ss = ss_();
   const pr = ss.getSheetByName('Produk');
-  const prRows = pr.getRange(2, 1, Math.max(pr.getLastRow() - 1, 1), 10).getValues();
+  const prRows = pr.getRange(2, 1, Math.max(pr.getLastRow() - 1, 1), Math.min(11, pr.getMaxColumns())).getValues();
   const produk = prRows.filter(r => r[0]).map(r => ({
     id: r[0], name: r[1], group: r[2], price: num_(r[3]),
     count: num_(r[4]), countDate: fmtDate_(r[5]),
-    in: num_(r[6]), out: num_(r[7]), ret: num_(r[8]), baki: num_(r[9])
+    in: num_(r[6]), out: num_(r[7]), ret: num_(r[8]), baki: num_(r[9]),
+    cost: r[10] === '' || r[10] == null ? null : num_(r[10])   // lajur K: kos seunit (RM)
   }));
+  const kempen = getKempen_(ss);
 
   const bh = ss.getSheetByName('Bahan');
   const bhRows = bh.getRange(2, 1, Math.max(bh.getLastRow() - 1, 1), 12).getValues();
@@ -213,7 +217,42 @@ function getData_() {
     date: fmtDate_(r[1]), step: r[2], id: r[3], name: r[4], qty: num_(r[5]), by: r[7], note: r[8]
   })) : [];
 
-  return { produk, bahan, staff, recent, sop: getSop_(rk, last), now: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') };
+  return { produk, bahan, staff, recent, kempen, sop: getSop_(rk, last), now: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') };
+}
+
+// ---------------------------------------------------------------- kempen (gift)
+// Tab Kempen: A ID, B Nama, C Mula, D Tamat, E Syarat, F Produk syarat (ID), G Gift (ID, koma), H Oleh, I Masa, J Nota
+function getKempen_(ss) {
+  const sh = ss.getSheetByName('Kempen');
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 10).getValues().filter(r => r[0] && r[1]).map(r => ({
+    id: String(r[0]), name: String(r[1]), from: fmtDate_(r[2]), to: fmtDate_(r[3]), syarat: String(r[4] || ''),
+    trigger: String(r[5] || ''), gifts: String(r[6] || '').split(',').map(x => x.trim()).filter(Boolean),
+    by: String(r[7] || ''), note: String(r[9] || '')
+  }));
+}
+function createKempen_(p) {
+  const by = String(p.by || '').trim();
+  const st = ss_().getSheetByName('Staff').getRange('A2:B30').getValues().find(r => r[0] === by);
+  if (!st || !/head operasi|admin|pemilik/i.test(String(st[1]))) throw new Error('Hanya Head operasi / Admin boleh cipta kempen');
+  const name = String(p.name || '').trim().slice(0, 80);
+  const d = x => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(x || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const from = d(p.from), to = d(p.to);
+  if (!name || !from || !to) throw new Error('Isi nama kempen, tarikh mula & tamat');
+  if (to < from) throw new Error('Tarikh tamat sebelum tarikh mula');
+  const gifts = (p.gifts || []).map(String).filter(Boolean);
+  if (!gifts.length) throw new Error('Pilih produk gift');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    let sh = ss_().getSheetByName('Kempen');
+    if (!sh) { sh = ss_().insertSheet('Kempen'); sh.appendRow(['ID', 'Nama kempen', 'Mula', 'Tamat', 'Syarat (beli apa)', 'Produk syarat (ID)', 'Gift (ID produk, pisah koma)', 'Dicipta oleh', 'Masa', 'Nota']); }
+    if (getKempen_(ss_()).some(k => k.name.toLowerCase() === name.toLowerCase())) throw new Error('Nama kempen sudah wujud');
+    const id = 'KMP-' + Utilities.formatDate(new Date(), TZ, 'yyMMdd-HHmmss');
+    sh.appendRow([id, name, from, to, String(p.syarat || '').slice(0, 120), String(p.trigger || ''), gifts.join(', '), by, new Date(), String(p.note || '').slice(0, 200)]);
+    const r = sh.getLastRow();
+    sh.getRange(r, 3, 1, 2).setNumberFormat('yyyy-mm-dd'); sh.getRange(r, 9).setNumberFormat('yyyy-mm-dd hh:mm');
+    return { id };
+  } finally { lock.releaseLock(); }
 }
 
 // ---------------------------------------------------------------- SOP harian
@@ -283,6 +322,7 @@ function record_(p) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(p.date || ''));
   if (!m) throw new Error('Tarikh tidak sah');
   const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (step === 'Gift kempen' && !/Kempen:\s*\S/.test(String(p.note || ''))) throw new Error('Pilih kempen dulu');
   const items = (p.items || []).map(i => ({ id: String(i.id), qty: Number(i.qty) }))
     .filter(i => i.id && isFinite(i.qty) && (step === 'Kira stok' ? i.qty >= 0 : i.qty > 0));
   if (!items.length) throw new Error('Tiada kuantiti diisi');
