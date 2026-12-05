@@ -360,11 +360,11 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v22 · Kempen</b></div>
+        <div class="sum"><span>Versi app</span><b>v23 · Kempen</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
-        <button class="btn ghost" id="kmpReportBtn">🎁 Laporan kempen &amp; kos gift</button>
+        <button class="btn ghost" id="kmpReportBtn">🎁 Laporan kempen &amp; gift</button>
         <div style="height:12px"></div>
         <button class="btn ghost" id="switchUser">Tukar nama staf</button>
         <div style="height:8px"></div>
@@ -439,7 +439,7 @@ const STEPS = [
   {k:'Guna bahan',  t:'Guna bahan',   s:'Rosak / packing', kind:'bahan',
    hint:'Untuk bahan rosak dan bahan packing (flyers, parcel, cellotape). Fridge magnet untuk Set Sinaran ditolak automatik.'},
   {k:'Gift kempen', t:'Gift kempen',  s:'Free untuk kempen', kind:'produk', head:true,
-   hint:'Produk FREE untuk kempen (kos syarikat). Pilih kempen, isi jumlah gift keluar hari itu. Gift ini JANGAN dimasukkan dalam Stock out.'},
+   hint:'Produk FREE untuk kempen. Pilih kempen, isi jumlah gift keluar hari itu. Gift ini JANGAN dimasukkan dalam Stock out.'},
   {k:'Terima bahan',t:'Terima bahan', s:'Barang dari supplier', kind:'bahan',
    hint:'Rekod setiap kali bahan baru sampai. Kalau ada Request, guna tab Beli → Terima barang. Pati & minyak dalam ml: 5 kg = 5000.'}
 ];
@@ -550,8 +550,7 @@ function kmpNewModal(){
     <select id="kmTrig" class="input"><option value="">— tiada —</option>${P.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>
     <div style="height:10px"></div>
     <label class="f">Produk gift (free)</label>
-    <div id="kmGifts">${P.filter(x=>!/ikut order/i.test(x.group)).map(x=>`<div class="sum" style="gap:8px"><label style="flex:1;cursor:pointer;display:flex;gap:8px;align-items:center"><input type="checkbox" value="${esc(x.id)}">${esc(x.name)}</label><input class="input kmCost" data-id="${esc(x.id)}" type="number" step="0.01" min="0" placeholder="Kos RM" value="${x.cost!=null?x.cost:''}" style="width:96px;min-height:38px;padding:6px 8px"></div>`).join('')}</div>
-    <p class="muted" style="font-size:11px;margin-top:4px">Kos seunit (RM) disimpan dalam sheet Produk lajur K — untuk kira kos syarikat.</p>
+    <div id="kmGifts">${P.filter(x=>!/ikut order/i.test(x.group)).map(x=>`<label class="sum" style="cursor:pointer"><span>${esc(x.name)}</span><input type="checkbox" value="${esc(x.id)}"></label>`).join('')}</div>
     <div style="height:10px"></div>
     <label class="f">Nota (pilihan)</label><input id="kmNote" class="input" placeholder="cth: Arahan Dato, had 100 unit">
     <div style="height:14px"></div>
@@ -561,9 +560,7 @@ function kmpNewModal(){
   $('#kmBack').onclick=()=>$('#modal').classList.add('hidden');
   $('#kmSend').onclick=async()=>{
     const gifts=$$('#kmGifts input:checked').map(x=>x.value);
-    const costs={}; $$('#kmGifts .kmCost').forEach(i=>{ if(gifts.includes(i.dataset.id)&&i.value!=='') costs[i.dataset.id]=Number(i.value); });
-    const o={name:$('#kmName').value.trim(),from:$('#kmFrom').value,to:$('#kmTo').value,syarat:$('#kmSyarat').value,trigger:$('#kmTrig').value,gifts,costs,note:$('#kmNote').value,by:meName()};
-    if(gifts.some(g=>costs[g]==null)&&!confirm('Kos seunit belum diisi untuk sebahagian gift. Teruskan?')) return;
+    const o={name:$('#kmName').value.trim(),from:$('#kmFrom').value,to:$('#kmTo').value,syarat:$('#kmSyarat').value,trigger:$('#kmTrig').value,gifts,note:$('#kmNote').value,by:meName()};
     if(!o.name) return toast('Isi nama kempen',true);
     if(!gifts.length) return toast('Pilih produk gift',true);
     if(!o.from||!o.to||o.to<o.from) return toast('Semak tarikh',true);
@@ -582,27 +579,23 @@ async function kmpReport(){
   const L=KMP().slice().sort((a,b)=>a.from<b.from?1:-1);
   const t=today(); let html='<h2>Laporan kempen</h2>'+(isOwner(meName())?'<button class="btn" id="kmRNew" style="margin-bottom:12px">+ Kempen baru</button>':'');
   if(!L.length) html+='<p class="muted">Belum ada kempen. Cipta di Rekod → Gift kempen → + Kempen baru.</p>';
-  let gCost=0;
+  let gTot=0;
   L.forEach(k=>{
     const g={}; let tot=0;
     rows.forEach(r=>{ if(r[3]==='Gift kempen'&&kmpOf(r[8]).toLowerCase()===k.name.toLowerCase()){ g[r[4]]=(g[r[4]]||0)+(Number(r[6])||0); tot+=Number(r[6])||0; } });
     let trig=0; if(k.trigger) rows.forEach(r=>{ if(r[3]==='Stock out'&&r[4]===k.trigger&&r[2]>=k.from&&r[2]<=k.to) trig+=Number(r[6])||0; });
-    let cost=0, val=0, noCost=false;
-    const lines=Object.keys(g).map(id=>{ const p=P[id]||{}; const c=p.cost!=null?p.cost*g[id]:null; if(c==null) noCost=true; else cost+=c; val+=(p.price||0)*g[id];
-      return `<div class="sum"><span>${esc(p.name||id)}</span><b>${fmt(g[id])} unit${c!=null?' · RM'+c.toFixed(2):''}</b></div>`; }).join('');
-    gCost+=cost;
+    const lines=Object.keys(g).map(id=>`<div class="sum"><span>${esc((P[id]||{}).name||id)}</span><b>${fmt(g[id])} unit</b></div>`).join('');
+    gTot+=tot;
     const ack=kmpAck(k);
     const stt=t<k.from?'<span class="pill new">Akan datang</span>':t>k.to?'<span class="pill na">Tamat</span>':'<span class="pill ok">Aktif</span>';
     html+=`<div class="card" style="margin-bottom:10px"><div class="sum" style="border:0"><span><b>${esc(k.name)}</b><br><span class="muted" style="font-size:12px">${dmy(k.from)} – ${dmy(k.to)}${k.syarat?' · '+esc(k.syarat):''}</span></span>${stt}</div>
       <div class="sum"><span>Diakui Head</span><b>${ack?'✅ '+esc(ack.by)+' · '+tdm(ack.time):'<span style="color:var(--bad)">Belum diakui</span>'}</b></div>
       ${lines||'<p class="muted" style="font-size:13px">Belum ada gift direkod.</p>'}
       <div class="sum"><span>Jumlah gift</span><b>${fmt(tot)} unit</b></div>
-      <div class="sum"><span>Kos syarikat (kos seunit)</span><b>${tot?'RM'+cost.toFixed(2):'—'}${noCost?' *':''}</b></div>
-      <div class="sum"><span>Nilai harga jual</span><b>${tot?'RM'+fmt(val):'—'}</b></div>
       ${k.trigger?`<div class="sum"><span>${esc(nameOf2(k.trigger))} keluar dalam tempoh</span><b>${fmt(trig)}</b></div>${tot&&trig&&tot!==trig?`<div class="hint warn">Gift (${fmt(tot)}) tak sama dengan ${esc(nameOf2(k.trigger))} keluar (${fmt(trig)}) — semak.</div>`:''}`:''}
-      ${noCost?'<p class="muted" style="font-size:11px">* Kos seunit belum diisi untuk sebahagian produk (sheet Produk, lajur K).</p>':''}</div>`;
+</div>`;
   });
-  if(L.length) html+=`<div class="sum"><span><b>Jumlah kos gift semua kempen</b></span><b>RM${gCost.toFixed(2)}</b></div>`;
+  if(L.length) html+=`<div class="sum"><span><b>Jumlah gift semua kempen</b></span><b>${fmt(gTot)} unit</b></div><p class="muted" style="font-size:11px;margin-top:6px">Kos &amp; margin dikira oleh Finance berdasarkan kuantiti ini.</p>`;
   html+='<div style="height:12px"></div><button class="btn ghost" id="kmRClose">Tutup</button>';
   $('#sheet').innerHTML=html; $('#kmRClose').onclick=()=>$('#modal').classList.add('hidden');
   if($('#kmRNew')) $('#kmRNew').onclick=kmpNewModal;

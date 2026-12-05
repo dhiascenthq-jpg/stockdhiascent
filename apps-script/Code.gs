@@ -25,7 +25,7 @@ const STEPS = {
   'Guna bahan':   'bahan',    // rosak / packing / manual
   'Terima bahan': 'bahan',    // barang sampai dari supplier
   'Kira stok':    'semua',    // kiraan fizikal: reset baki
-  'Gift kempen':  'produk'    // produk free untuk kempen (kos syarikat) — nota wajib "Kempen: <nama>"
+  'Gift kempen':  'produk'    // produk free untuk kempen (kuantiti sahaja; kos dikira Finance) — nota wajib "Kempen: <nama>"
 };
 
 function doGet(e)  { return handle_((e && e.parameter) || {}); }
@@ -185,12 +185,11 @@ function num_(v) { const n = Number(v); return isFinite(n) ? n : null; }
 function getData_() {
   const ss = ss_();
   const pr = ss.getSheetByName('Produk');
-  const prRows = pr.getRange(2, 1, Math.max(pr.getLastRow() - 1, 1), Math.min(11, pr.getMaxColumns())).getValues();
+  const prRows = pr.getRange(2, 1, Math.max(pr.getLastRow() - 1, 1), 10).getValues();
   const produk = prRows.filter(r => r[0]).map(r => ({
     id: r[0], name: r[1], group: r[2], price: num_(r[3]),
     count: num_(r[4]), countDate: fmtDate_(r[5]),
-    in: num_(r[6]), out: num_(r[7]), ret: num_(r[8]), baki: num_(r[9]),
-    cost: r[10] === '' || r[10] == null ? null : num_(r[10])   // lajur K: kos seunit (RM)
+    in: num_(r[6]), out: num_(r[7]), ret: num_(r[8]), baki: num_(r[9])
   }));
   const kempen = getKempen_(ss);
 
@@ -251,13 +250,6 @@ function createKempen_(p) {
     sh.appendRow([id, name, from, to, String(p.syarat || '').slice(0, 120), String(p.trigger || ''), gifts.join(', '), by, new Date(), String(p.note || '').slice(0, 200)]);
     const r = sh.getLastRow();
     sh.getRange(r, 3, 1, 2).setNumberFormat('yyyy-mm-dd'); sh.getRange(r, 9).setNumberFormat('yyyy-mm-dd hh:mm');
-    // kos seunit gift (Produk lajur K) — dikemas kini oleh Admin
-    const costs = p.costs || {};
-    if (Object.keys(costs).length) {
-      const pr = ss_().getSheetByName('Produk');
-      const ids = pr.getRange(2, 1, Math.max(pr.getLastRow() - 1, 1), 1).getValues();
-      ids.forEach((x, i) => { const c = Number(costs[x[0]]); if (x[0] && costs[x[0]] !== '' && costs[x[0]] != null && isFinite(c) && c >= 0) pr.getRange(i + 2, 11).setValue(c); });
-    }
     return { id };
   } finally { lock.releaseLock(); }
 }
