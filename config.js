@@ -18,5 +18,7 @@ window.DHIA_CONFIG = {
       "sabun-segak": "icons/produk/sabun-segak.jpg",
       "set-sinaran": "icons/produk/set-sinaran.jpg"
   },
+  // Senarai platform untuk Masuk balik (return) — boleh tambah/ubah
+  PLATFORMS: ['Shopee', 'TikTok Shop', 'Lazada', 'Website', 'WhatsApp / Agen', 'Lain-lain'],
   API_URL: 'https://script.google.com/macros/s/AKfycbzl7PR2XOfEqdde-q5OKPMXQygsfsimr1A57gCOIPbuuPWo7ZNEPihll4oUyonl8Dk4/exec'
 };
