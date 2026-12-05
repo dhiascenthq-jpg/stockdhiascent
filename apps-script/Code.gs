@@ -45,6 +45,7 @@ function handle_(p) {
       case 'request':  return json_({ ok: true, result: createRequest_(p) });
       case 'reqstatus':return json_({ ok: true, result: setReqStatus_(p) });
       case 'admin':  checkAdmin_(p.adminPin); return json_({ ok: true });
+      case 'history':return json_({ ok: true, history: getHistory_(p) });
       case 'dash':   checkAdmin_(p.adminPin); return json_({ ok: true, dash: getDash_(p) });
       default:       throw new Error('Action tidak dikenali');
     }
@@ -73,6 +74,33 @@ function checkAdmin_(pin) {
 }
 
 // ---------------------------------------------------------------- dashboard
+// ------------------------------------------------------------- sejarah
+// Pulangkan rekod terkini (lalai 1500 baris) + kemas kini terakhir setiap staf
+function getHistory_(p) {
+  const rk = ss_().getSheetByName('Rekod');
+  const last = rk.getLastRow();
+  if (last < 2) return { rows: [], lastBy: [] };
+  const all = rk.getRange(2, 1, last - 1, 9).getValues();
+  const T = v => v instanceof Date ? Utilities.formatDate(v, TZ, 'yyyy-MM-dd HH:mm') : String(v || '');
+  const who = v => String(v || '').replace(/\s*\((app|sheet|pembetulan)\)\s*$/i, '').trim() || '—';
+  const lastMap = {};
+  all.forEach((r, i) => {
+    const t = T(r[0]), b = who(r[7]);
+    if (!t) return;
+    if (!lastMap[b] || t >= lastMap[b].time) lastMap[b] = { by: b, time: t, step: String(r[2] || ''), date: fmtDate_(r[1]) };
+  });
+  const lim = Math.min(Math.max(Number(p.limit) || 1500, 50), 5000);
+  const start = Math.max(0, all.length - lim);
+  const rows = [];
+  for (let i = all.length - 1; i >= start; i--) {
+    const r = all[i];
+    if (!r[0] && !r[3]) continue;
+    rows.push([i + 2, T(r[0]), fmtDate_(r[1]), String(r[2] || ''), String(r[3] || ''), String(r[4] || ''), num_(r[5]), who(r[7]), String(r[8] || '')]);
+  }
+  const lastBy = Object.keys(lastMap).map(k => lastMap[k]).sort((a, b) => a.time < b.time ? 1 : -1);
+  return { rows, lastBy, total: all.length };
+}
+
 function getDash_(p) {
   const ss = ss_();
   const key = d => Utilities.formatDate(d, TZ, 'yyyy-MM-dd');

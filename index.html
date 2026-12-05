@@ -79,6 +79,19 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
 .seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .log{padding:10px 0;border-bottom:1px solid #f0ebe3;display:flex;gap:10px}
 .log:last-child{border-bottom:0}
+.hfil{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 8px}
+.hb{background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:8px;overflow:hidden}
+.hb summary{list-style:none;padding:12px 14px;display:flex;gap:10px;align-items:center;cursor:pointer}
+.hb summary::-webkit-details-marker{display:none}
+.hb .av{width:34px;height:34px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px;flex:none}
+.hb .m{flex:1;min-width:0}.hb .m b{font-size:14px}.hb .m span{display:block;font-size:12px;color:var(--muted)}
+.hb .t{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}.hb .t span{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.hb .items{border-top:1px solid #f0ebe3;padding:4px 14px 8px}
+.hb .it{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:13px;border-bottom:1px dashed #f0ebe3}
+.hb .it:last-child{border-bottom:0}.hb .it i{color:var(--muted);font-style:normal;font-size:11px;display:block}
+.lb{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f0ebe3}.lb:last-child{border-bottom:0}
+.lb .m{flex:1;min-width:0}.lb .m b{font-size:14px}.lb .m span{display:block;font-size:12px;color:var(--muted)}
+.lb .ago{font-size:12px;font-weight:700;white-space:nowrap}.lb .ago.old{color:var(--bad)}
 .log .q{font-weight:700;min-width:54px;text-align:right;font-variant-numeric:tabular-nums}
 .log .d{flex:1;min-width:0}.log .d b{font-size:14px;display:block}.log .d span{font-size:12px;color:var(--muted)}
 .tag{font-size:11px;font-weight:700;padding:2px 7px;border-radius:6px;background:#efeaf5;color:var(--ink2);margin-right:4px}
@@ -283,8 +296,19 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
 
     <!-- SEJARAH -->
     <section id="tab-sejarah" class="hidden">
-      <h2>Rekod terkini</h2>
-      <div class="card" id="logList"></div>
+      <h2>Sejarah rekod</h2>
+      <h3>Kemas kini terakhir</h3>
+      <div class="card" id="lastBy"><p class="muted center">Memuatkan…</p></div>
+      <h3>Semua rekod</h3>
+      <div class="chips" id="histWho"></div>
+      <div class="hfil">
+        <select id="histStep" class="input"><option value="">Semua langkah</option></select>
+        <input id="histDate" type="date" class="input" title="Tarikh rekod">
+      </div>
+      <div class="search"><input id="histQ" class="input" placeholder="Cari produk / bahan / nota…"></div>
+      <p class="muted" id="histNote" style="font-size:12px;margin:6px 2px"></p>
+      <div id="logList"></div>
+      <button class="btn ghost hidden" id="histMore" style="margin-top:10px">Tunjuk lagi</button>
     </section>
 
     <!-- LAGI -->
@@ -531,11 +555,67 @@ function renderBaki(){
   $('#bakiList').innerHTML=html;
   $('#bakiNote').textContent='Baki = kiraan terakhir + rekod selepas tarikh kiraan.';
 }
+// ---------------------------------------------------------- sejarah
+let HIST=null, HISTERR='', histWho='', histShow=40;
+function relTime(t){
+  if(!t) return '—';
+  const d=new Date(t.replace(' ','T')+':00+08:00'); const m=(Date.now()-d)/60000;
+  if(m<1) return 'baru tadi'; if(m<60) return Math.round(m)+' min lepas';
+  if(m<1440) return Math.round(m/60)+' jam lepas'; return Math.round(m/1440)+' hari lepas';
+}
+const dmy=k=>{ if(!k) return '—'; const [y,mo,d]=k.split('-'); return +d+' '+['Jan','Feb','Mac','Apr','Mei','Jun','Jul','Ogo','Sep','Okt','Nov','Dis'][+mo-1]; };
+const tdm=t=>t?dmy(t.slice(0,10))+' '+t.slice(11,16):'—';
+function histFromRecent(){
+  return (D&&D.recent||[]).map(r=>[null,r.time||'',r.date,r.step,r.id,r.name,r.qty,String(r.by||'').replace(/\s*\((app|sheet|pembetulan)\)\s*$/i,''),r.note||'']);
+}
+async function loadHist(){
+  try{ const j=await call('history'); HIST=j.history; HISTERR=''; }
+  catch(e){ HIST=null; HISTERR=e.message; }
+  renderLog();
+}
 function renderLog(){
-  if(!D) return;
-  $('#logList').innerHTML=(D.recent||[]).map(r=>`<div class="log"><div class="d"><b>${esc(r.name)}</b>
-    <span><span class="tag">${esc(r.step)}</span>${esc(r.date)} · ${esc(r.by)}${r.note?' · '+esc(r.note):''}</span></div>
-    <div class="q">${fmt(r.qty)}</div></div>`).join('')||'<p class="muted center">Tiada rekod</p>';
+  const rows = HIST ? HIST.rows : histFromRecent();
+  // kemas kini terakhir setiap staf
+  let lastBy = HIST ? HIST.lastBy : null;
+  if(!lastBy){ const m={}; rows.forEach(r=>{ if(!m[r[7]]||r[1]>m[r[7]].time) m[r[7]]={by:r[7],time:r[1],step:r[3],date:r[2]}; });
+    lastBy=Object.values(m).sort((a,b)=>a.time<b.time?1:-1); }
+  const staffNames=(D&&D.staff||[]).map(s=>s.name);
+  staffNames.forEach(n=>{ if(!lastBy.find(x=>x.by===n)) lastBy.push({by:n,time:'',step:'',date:''}); });
+  $('#lastBy').innerHTML=lastBy.map(x=>{
+    const old=!x.time||(Date.now()-new Date(x.time.replace(' ','T')+':00+08:00'))>2*864e5;
+    return `<div class="lb"><div class="av" style="width:30px;height:30px;border-radius:50%;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:700;font-size:13px">${esc((x.by||'?')[0].toUpperCase())}</div>
+      <div class="m"><b>${esc(x.by)}</b><span>${x.time?esc(x.step)+' · untuk '+dmy(x.date)+' · '+tdm(x.time):'Belum ada rekod'}</span></div>
+      <div class="ago ${old?'old':''}">${x.time?relTime(x.time):'—'}</div></div>`;}).join('')||'<p class="muted center">Tiada rekod</p>';
+
+  // penapis
+  const whos=['',...new Set([...staffNames,...lastBy.map(x=>x.by)])];
+  $('#histWho').innerHTML=whos.map(w=>`<button data-w="${esc(w)}" class="${w===histWho?'on':''}">${w?esc(w):'Semua'}</button>`).join('');
+  $$('#histWho button').forEach(b=>b.onclick=()=>{histWho=b.dataset.w; histShow=40; renderLog();});
+  const sel=$('#histStep'), cur=sel.value, steps=[...new Set(rows.map(r=>r[3]).filter(Boolean))].sort();
+  sel.innerHTML='<option value="">Semua langkah</option>'+steps.map(x=>`<option ${x===cur?'selected':''}>${esc(x)}</option>`).join('');
+  const st=sel.value, dt=$('#histDate').value, q=$('#histQ').value.trim().toLowerCase();
+  const f=rows.filter(r=>(!histWho||r[7]===histWho)&&(!st||r[3]===st)&&(!dt||r[2]===dt)
+    &&(!q||(r[5]+' '+r[4]+' '+r[8]).toLowerCase().includes(q)));
+
+  // kumpul ikut sesi simpan (masa + staf + langkah + tarikh)
+  const groups=[], gi={};
+  f.forEach(r=>{ const k=r[1]+'|'+r[7]+'|'+r[3]+'|'+r[2];
+    if(!(k in gi)){ gi[k]=groups.length; groups.push({time:r[1],by:r[7],step:r[3],date:r[2],items:[]}); }
+    groups[gi[k]].items.push(r); });
+  const shown=groups.slice(0,histShow);
+  $('#logList').innerHTML=shown.map(g=>{
+    const tot=g.items.reduce((a,r)=>a+(Number(r[6])||0),0);
+    const flag=/berganda|dianjak|dibetulkan/i.test(g.step+' '+g.items.map(r=>r[8]).join(' '));
+    return `<details class="hb"><summary><div class="av">${esc((g.by||'?')[0].toUpperCase())}</div>
+      <div class="m"><b>${esc(g.by)}</b> <span class="tag">${esc(g.step)}</span>${flag?'<span class="pill buy">dibetulkan</span>':''}
+      <span>Untuk ${dmy(g.date)} · dimasukkan ${tdm(g.time)} (${relTime(g.time)})</span></div>
+      <div class="t">${g.items.length===1?fmt(g.items[0][6]):g.items.length+' item'}<span>${g.items.length===1?esc(g.items[0][5]):'jumlah '+fmt(tot)}</span></div></summary>
+      <div class="items">${g.items.map(r=>`<div class="it"><div>${esc(r[5])}${r[8]?`<i>${esc(r[8])}</i>`:''}${r[0]?`<i>Baris ${r[0]}</i>`:''}</div><b>${fmt(r[6])}</b></div>`).join('')}</div></details>`;
+  }).join('')||'<p class="muted center">Tiada rekod padan.</p>';
+  $('#histMore').classList.toggle('hidden',groups.length<=histShow);
+  $('#histNote').textContent = HISTERR
+    ? 'Hanya 60 rekod terakhir dipaparkan. (Sejarah penuh perlu kemas kini Apps Script: '+HISTERR+')'
+    : HIST ? `${f.length} rekod · ${groups.length} sesi simpan · tekan untuk lihat item` : 'Memuatkan sejarah…';
 }
 
 // ---------------------------------------------------------- request beli
@@ -931,10 +1011,15 @@ function tab(t){
   window.scrollTo(0,0);
   if(t==='dash') loadDash();
   if(t==='beli') loadReqs();
+  if(t==='sejarah'){ renderLog(); loadHist(); }
 }
 $$('#tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
 $$('#bakiSeg button').forEach(b=>b.onclick=()=>{bakiView=b.dataset.v; renderBaki();});
 $('#bakiSearch').oninput=renderBaki;
+$('#histStep').onchange=()=>{histShow=40; renderLog();};
+$('#histDate').onchange=()=>{histShow=40; renderLog();};
+$('#histQ').oninput=()=>{histShow=40; renderLog();};
+$('#histMore').onclick=()=>{histShow+=40; renderLog();};
 $('#itemSearch').oninput=renderItems;
 $('#submitBtn').onclick=review;
 $('#refreshBtn').onclick=()=>load(false);
