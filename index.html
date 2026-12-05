@@ -79,6 +79,19 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
 .seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .log{padding:10px 0;border-bottom:1px solid #f0ebe3;display:flex;gap:10px}
 .log:last-child{border-bottom:0}
+.taskhd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.task{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 0;border-bottom:1px solid #f0ebe3}.task:last-child{border-bottom:0}
+.task .m{flex:1 1 100%;min-width:0}.task .m b{font-size:14px;display:block}.task .m span{font-size:12px;color:var(--muted)}
+.task .acts{display:flex;gap:6px;flex-wrap:wrap}
+.task .acts button{border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 10px;font-size:12px;font-weight:600;color:var(--ink2)}
+.task .acts button.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
+.task.late .m b{color:var(--bad)}
+.btn.sm{min-height:40px;font-size:14px}
+.sop{border-collapse:collapse;width:100%;font-size:12px}
+.sop th,.sop td{padding:6px 4px;text-align:center;border-bottom:1px solid #f0ebe3;white-space:nowrap}
+.sop th:first-child,.sop td:first-child{text-align:left}
+.sop td.c{cursor:pointer;font-size:15px}
+.sopkey{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6}
 .hfil{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 8px}
 .hb{background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:8px;overflow:hidden}
 .hb summary{list-style:none;padding:12px 14px;display:flex;gap:10px;align-items:center;cursor:pointer}
@@ -253,6 +266,11 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
 
     <!-- REKOD -->
     <section id="tab-rekod">
+      <div class="card" id="taskCard">
+        <div class="taskhd"><label class="f" style="margin:0">Tugasan saya</label><span id="taskBadge"></span></div>
+        <div id="taskList"></div>
+        <button class="btn ghost sm" id="leaveBtn" style="margin-top:8px">🏖 Saya cuti / sakit — serah tugas</button>
+      </div>
       <div class="card">
         <label class="f">1 · Apa yang nak direkod?</label>
         <div class="steps" id="steps"></div>
@@ -309,6 +327,8 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
     <!-- SEJARAH -->
     <section id="tab-sejarah" class="hidden">
       <h2>Sejarah rekod</h2>
+      <h3>Semakan SOP · 7 hari</h3>
+      <div class="card" id="sopGrid" style="overflow-x:auto"></div>
       <h3>Kemas kini terakhir</h3>
       <div class="card" id="lastBy"><p class="muted center">Memuatkan…</p></div>
       <h3>Semua rekod</h3>
@@ -474,8 +494,184 @@ function renderAll(){
   $('#meName').textContent=me||'—'; $('#meSync').textContent=D.now||'—';
   const by=$('#by');
   by.innerHTML=(D.staff||[]).map(s=>`<option ${s.name===me?'selected':''}>${esc(s.name)}</option>`).join('');
-  renderSteps(); renderItems(); renderBaki(); renderLog();
+  renderSteps(); renderItems(); renderBaki(); renderLog(); renderTasks(); renderSopGrid();
 }
+// ---------------------------------------------------------- SOP: tugasan harian, cuti & serah tugas
+const SOP_START=(window.DHIA_CONFIG&&DHIA_CONFIG.SOP_START)||'2026-12-01';
+const SUP_START=(window.DHIA_CONFIG&&DHIA_CONFIG.SUP_START)||'2026-12-06'; // semakan Head mula
+const DUTY={ // tugas -> langkah rekod yang menandakan siap
+  'Stock out':{step:'Stock out',t:'Stock out jualan'},
+  'Stock in':{step:'Stock in',t:'Stock in refill'},
+  'Guna bahan':{step:'Guna bahan',t:'Guna bahan packing'},
+  'Terima bahan':{step:'Terima bahan',t:'Terima bahan'},
+  'Kira stok mingguan':{step:'Kira stok',t:'Kira stok mingguan (Isnin)',weekly:1},
+  'Semak SOP':{t:'Semak SOP pasukan',sup:true}
+};
+const LEAVE_WHY=['Cuti','MC / Sakit','Kecemasan','Kursus / luar','Lain-lain'];
+const addD=(k,n)=>{ const d=new Date(k+'T12:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); };
+const dow=k=>new Date(k+'T12:00:00Z').getUTCDay();
+const meName=()=>store.get('me','');
+const staffOf=n=>(D&&D.staff||[]).find(s=>s.name===n)||{};
+const isHead=n=>/head operasi|admin|pemilik/i.test(staffOf(n).role||'');
+function dutyDue(duty,k){ const d=DUTY[duty]; if(!d) return false; return d.weekly!=null?dow(k)===d.weekly:true; }
+function stLatest(k,duty){ // status terkini utk (tarikh,tugas)
+  const L=(D&&D.sop&&D.sop.status||[]).filter(x=>x.date===k&&x.duty===duty&&x.kind!=='Semakan lengkap');
+  return L.sort((a,b)=>a.time<b.time?1:-1)[0]||null;
+}
+// keadaan satu tugas: done | none | handed | open | today
+function dutyState(owner,duty,k){
+  const d=DUTY[duty], done=D&&D.sop&&D.sop.done&&D.sop.done[k]||{};
+  if(d.sup){
+    const ok=(D.sop.status||[]).find(x=>x.date===k&&x.duty==='Semak SOP'&&x.kind==='Semakan lengkap');
+    if(ok) return {s:'done',by:ok.by};
+  } else if(done[d.step]&&done[d.step].length) return {s:'done',by:done[d.step].join(', ')};
+  const st=stLatest(k,duty);
+  if(st&&st.kind==='Tiada aktiviti') return {s:'none',by:st.by};
+  if(st&&st.to) return {s:'handed',to:st.to,kind:st.kind,by:st.by};
+  return {s:k>=today()?'today':'open'};
+}
+function dutyDates(duty){ const out=[], t=today(), sup=DUTY[duty]&&DUTY[duty].sup; for(let k=sup?SUP_START:SOP_START;k<=t;k=addD(k,1)) if(dutyDue(duty,k)&&!(sup&&k>=t)) out.push(k); return out; }
+function teamDuties(){ const L=[]; (D&&D.staff||[]).forEach(s=>(s.duties||[]).forEach(d=>{ if(DUTY[d]) L.push({owner:s.name,duty:d}); })); return L; }
+// semua tugas pasukan untuk tarikh k sudah selesai/diurus?
+function teamClear(k){ return teamDuties().filter(x=>!DUTY[x.duty].sup&&dutyDue(x.duty,k)).every(x=>{ const st=dutyState(x.owner,x.duty,k); return st.s==='done'||st.s==='none'; }); }
+
+function myTasks(){
+  const me=meName(), L=[];
+  if(!D||!D.sop) return L;
+  (staffOf(me).duties||[]).forEach(duty=>{ if(!DUTY[duty]) return;
+    dutyDates(duty).forEach(k=>{ const st=dutyState(me,duty,k);
+      if(st.s==='open'||st.s==='today'||(st.s==='handed'&&st.to===me)) L.push({owner:me,duty,k,st}); });
+  });
+  // tugas yang diserahkan kepada saya
+  teamDuties().forEach(x=>{ if(x.owner===me) return;
+    dutyDates(x.duty).forEach(k=>{ const st=dutyState(x.owner,x.duty,k);
+      if(st.s==='handed'&&st.to===me) L.push({owner:x.owner,duty:x.duty,k,st,fromOther:true}); });
+  });
+  return L.sort((a,b)=>a.k<b.k?-1:1);
+}
+function renderTasks(){
+  const me=meName(); const card=$('#taskCard');
+  if(!D||!D.sop){ card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const L=myTasks(), late=L.filter(t=>t.st.s!=='today').length;
+  $('#taskBadge').innerHTML=L.length?`<span class="pill ${late?'neg':'buy'}">${late?late+' tertunggak':'hari ini'}</span>`:'<span class="pill ok">✓ semua lengkap</span>';
+  $('#taskList').innerHTML=L.map((t,i)=>{
+    const d=DUTY[t.duty], lbl=t.k===today()?'hari ini':dmy(t.k)+' ('+['Ahd','Isn','Sel','Rab','Kha','Jum','Sab'][dow(t.k)]+')';
+    const sub=t.fromOther?`Diserah oleh ${esc(t.owner)} (${esc(t.st.kind)})`:t.st.s==='today'?'Isi sebelum balik':'Belum diisi — tertunggak';
+    let acts='';
+    if(d.sup) acts=`<button class="pri" data-a="sup" data-i="${i}">Semak</button>`;
+    else acts=`<button class="pri" data-a="fill" data-i="${i}">Isi</button><button data-a="none" data-i="${i}">Tiada aktiviti</button>${t.fromOther?'':`<button data-a="leave" data-i="${i}">Cuti / serah</button>`}`;
+    return `<div class="task ${t.st.s==='open'?'late':''}"><div class="m"><b>${esc(d.t)} · ${lbl}</b><span>${sub}</span></div><div class="acts">${acts}</div></div>`;
+  }).join('')||'<p class="muted" style="margin:4px 0">Tiada tugasan tertunggak. Terima kasih! 👍</p>';
+  $$('#taskList button').forEach(b=>b.onclick=()=>{ const t=L[+b.dataset.i];
+    if(b.dataset.a==='fill') fillTask(t);
+    if(b.dataset.a==='none') markNone(t);
+    if(b.dataset.a==='leave') leaveModal({owner:t.owner,duties:[t.duty],from:t.k});
+    if(b.dataset.a==='sup') tab('sejarah');
+  });
+  $('#leaveBtn').classList.toggle('hidden',!(staffOf(me).duties||[]).some(x=>DUTY[x]&&!DUTY[x].sup)&&!isHead(me));
+}
+function fillTask(t){
+  const ns=STEPS.find(x=>x.k===DUTY[t.duty].step); if(!ns) return;
+  if(Object.keys(qty).length&&ns.k!==step.k&&!confirm('Kuantiti yang diisi akan dikosongkan. Teruskan?')) return;
+  if(ns.k!==step.k) qty={};
+  step=ns; $('#date').value=t.k; renderSteps(); renderItems();
+  $('#items').scrollIntoView({behavior:'smooth',block:'start'});
+  toast(`${ns.k} untuk ${dmy(t.k)} — isi kuantiti`);
+}
+async function sendStatus(o){
+  return call('status',Object.assign({by:meName(),key:(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random())},o));
+}
+async function markNone(t){
+  if(!confirm(`Sahkan: TIADA ${DUTY[t.duty].t} pada ${dmy(t.k)}?\n(Nama anda akan direkod)`)) return;
+  try{ await sendStatus({dates:[t.k],duties:[t.duty],kind:'Tiada aktiviti',forWho:t.owner!==meName()?t.owner:''}); toast('✓ Direkod: tiada aktiviti'); load(true); }
+  catch(e){ toast(e.message,true); }
+}
+// modal cuti / serah tugas. o={owner,duties,from}
+function leaveModal(o){
+  const me=meName(), head=isHead(me);
+  o=o||{owner:me,duties:(staffOf(me).duties||[]).filter(x=>DUTY[x]&&!DUTY[x].sup),from:today()};
+  const owners=head?(D.staff||[]).filter(s=>(s.duties||[]).some(x=>DUTY[x])).map(s=>s.name):[me];
+  let why='';
+  const draw=()=>{
+    const ow=$('#lvOwner')?$('#lvOwner').value:o.owner;
+    const duties=(staffOf(ow).duties||[]).filter(x=>DUTY[x]);
+    $('#lvDuties').innerHTML=duties.map(x=>`<label class="sum" style="cursor:pointer"><span>${esc(DUTY[x].t)}</span><input type="checkbox" value="${esc(x)}" ${o.duties.includes(x)||ow!==o.owner?'checked':''}></label>`).join('')||'<p class="muted">Tiada tugas SOP.</p>';
+    $('#lvTo').innerHTML='<option value="">— pilih staf —</option>'+(D.staff||[]).filter(s=>s.name!==ow&&s.name!=='Claude').map(s=>`<option>${esc(s.name)}</option>`).join('');
+  };
+  $('#sheet').innerHTML=`<h2>Cuti / sakit — serah tugas</h2>
+    <p class="muted" style="margin-top:-6px">Tugas tak boleh tertinggal. Pilih siapa yang ambil alih.</p>
+    ${head?`<label class="f">Staf yang cuti</label><select id="lvOwner" class="input">${owners.map(n=>`<option ${n===o.owner?'selected':''}>${esc(n)}</option>`).join('')}</select><div style="height:10px"></div>`:''}
+    <label class="f">Alasan</label><div class="chips wrap" id="lvWhy">${LEAVE_WHY.map(x=>`<button data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <div style="height:10px"></div>
+    <div class="row"><div><label class="f">Dari</label><input id="lvFrom" type="date" class="input" value="${o.from}"></div>
+      <div><label class="f">Hingga</label><input id="lvTo2" type="date" class="input" value="${o.from}"></div></div>
+    <div style="height:10px"></div>
+    <label class="f">Tugas yang diserahkan</label><div id="lvDuties"></div>
+    <div style="height:10px"></div>
+    <label class="f">Serah kepada <span style="color:var(--bad)">*wajib</span></label><select id="lvTo" class="input"></select>
+    <div style="height:10px"></div>
+    <label class="f">Nota (pilihan)</label><input id="lvNote" class="input" placeholder="cth: balik kampung, MC 2 hari">
+    <div style="height:14px"></div>
+    <button class="btn" id="lvSend">Hantar serah tugas</button><div style="height:8px"></div>
+    <button class="btn ghost" id="lvCancel">Kembali</button>`;
+  $('#modal').classList.remove('hidden'); draw();
+  if($('#lvOwner')) $('#lvOwner').onchange=draw;
+  $$('#lvWhy button').forEach(b=>b.onclick=()=>{ why=b.dataset.v; $$('#lvWhy button').forEach(x=>x.classList.toggle('on',x===b)); });
+  $('#lvCancel').onclick=()=>$('#modal').classList.add('hidden');
+  $('#lvSend').onclick=async()=>{
+    const ow=$('#lvOwner')?$('#lvOwner').value:o.owner, to=$('#lvTo').value, f=$('#lvFrom').value, t2=$('#lvTo2').value||f;
+    const duties=$$('#lvDuties input:checked').map(x=>x.value);
+    if(!why) return toast('Pilih alasan',true);
+    if(!duties.length) return toast('Pilih sekurang-kurangnya satu tugas',true);
+    if(!to) return toast('Wajib pilih staf untuk ambil alih',true);
+    if(!f||t2<f) return toast('Semak tarikh',true);
+    const dates=[]; for(let k=f;k<=t2&&dates.length<31;k=addD(k,1)) dates.push(k);
+    const b=$('#lvSend'); b.disabled=true; b.innerHTML='<span class="spin"></span>Menghantar…';
+    try{ await sendStatus({dates,duties,kind:why,to,note:$('#lvNote').value,forWho:ow!==me?ow:''});
+      $('#modal').classList.add('hidden'); toast(`✓ Tugas diserahkan kepada ${to}`); load(true); }
+    catch(e){ b.disabled=false; b.textContent='Cuba lagi'; toast(e.message,true); }
+  };
+}
+// grid semakan 7 hari (untuk Head / meeting)
+function renderSopGrid(){
+  const box=$('#sopGrid'); if(!box) return;
+  if(!D||!D.sop){ box.innerHTML='<p class="muted center">Perlu kemas kini Apps Script untuk semakan SOP.</p>'; return; }
+  const me=meName(), head=isHead(me), t=today(), days=[];
+  for(let i=6;i>=0;i--){ const k=addD(t,-i); if(k>=SOP_START) days.push(k); }
+  const rows=teamDuties();
+  const icon=st=>st.s==='done'?'✅':st.s==='none'?'➖':st.s==='handed'?'🔁':st.s==='today'?'⏳':'❌';
+  let html=`<table class="sop"><tr><th>Staf · tugas</th>${days.map(k=>`<th>${+k.slice(8)}<br><span class="muted">${['Ahd','Isn','Sel','Rab','Kha','Jum','Sab'][dow(k)]}</span></th>`).join('')}</tr>`;
+  rows.forEach((x,ri)=>{ html+=`<tr><td><b>${esc(x.owner)}</b><br><span class="muted">${esc(DUTY[x.duty].t)}</span></td>`+days.map(k=>{
+      if(!dutyDue(x.duty,k)) return '<td class="muted">·</td>';
+      let st=dutyState(x.owner,x.duty,k);
+      if(DUTY[x.duty].sup&&(k>=t||k<SUP_START)&&st.s!=='done') return '<td class="muted">·</td>';
+      const tip=st.s==='done'?'Siap oleh '+st.by:st.s==='none'?'Tiada aktiviti ('+st.by+')':st.s==='handed'?st.kind+' → '+st.to:st.s==='today'?'Hari ini':'Belum diisi';
+      return `<td class="c" title="${esc(tip)}" data-r="${ri}" data-k="${k}">${icon(st)}</td>`; }).join('')+'</tr>'; });
+  html+='</table>';
+  const supDue=rows.find(x=>x.owner===me&&DUTY[x.duty].sup);
+  const pend=days.filter(k=>k<t&&k>=SUP_START&&!(D.sop.status||[]).find(s=>s.date===k&&s.kind==='Semakan lengkap'));
+  if(supDue&&pend.length){ const k=pend[0], clear=teamClear(k);
+    html+=`<div style="height:10px"></div><button class="btn ${clear?'':'ghost'}" id="supBtn" ${clear?'':'disabled'}>${clear?'Sahkan semakan SOP '+dmy(k):'Semakan '+dmy(k)+': masih ada ❌ — uruskan dulu'}</button>`; }
+  html+=`<div class="sopkey">✅ siap · ➖ tiada aktiviti · 🔁 diserah (cuti/sakit) · ⏳ hari ini · ❌ belum diisi${head?' · <b>tekan ❌ untuk uruskan</b>':''}</div>`;
+  box.innerHTML=html;
+  $$('#sopGrid td.c').forEach(c=>c.onclick=()=>{ const x=rows[+c.dataset.r], k=c.dataset.k; const st=dutyState(x.owner,x.duty,k);
+    const tip=c.title; if(!head||st.s==='done'||DUTY[x.duty].sup){ toast(`${x.owner} · ${DUTY[x.duty].t} · ${dmy(k)}: ${tip}`); return; }
+    sopCellMenu(x,k,st); });
+  if($('#supBtn')) $('#supBtn').onclick=async()=>{ const k=pend[0];
+    try{ await sendStatus({dates:[k],duties:['Semak SOP'],kind:'Semakan lengkap'}); toast('✓ Semakan '+dmy(k)+' disahkan'); load(true); }catch(e){ toast(e.message,true); } };
+}
+function sopCellMenu(x,k,st){
+  $('#sheet').innerHTML=`<h2>${esc(x.owner)} · ${esc(DUTY[x.duty].t)}</h2><p class="muted" style="margin-top:-6px">${dmy(k)} · ${st.s==='handed'?'Diserah kepada '+esc(st.to):'Belum diisi'}</p>
+    <button class="btn" id="cmLeave">Rekod cuti / sakit + serah tugas</button><div style="height:8px"></div>
+    <button class="btn ghost" id="cmNone">Sahkan tiada aktiviti</button><div style="height:8px"></div>
+    <button class="btn ghost" id="cmBack">Kembali</button>`;
+  $('#modal').classList.remove('hidden');
+  $('#cmBack').onclick=()=>$('#modal').classList.add('hidden');
+  $('#cmNone').onclick=()=>{ $('#modal').classList.add('hidden'); markNone({owner:x.owner,duty:x.duty,k}); };
+  $('#cmLeave').onclick=()=>leaveModal({owner:x.owner,duties:[x.duty],from:k});
+}
+
 // ---------------------------------------------------------- return: platform & sebab
 const PLATFORMS=(window.DHIA_CONFIG&&DHIA_CONFIG.PLATFORMS)||['Shopee','TikTok Shop','Lazada','Website','WhatsApp / Agen','Lain-lain'];
 const RET_WHY=(window.DHIA_CONFIG&&DHIA_CONFIG.RET_WHY)||['Gagal hantar / alamat salah','Customer batal','Rosak / bocor','Salah hantar','Lain-lain'];
@@ -1072,6 +1268,7 @@ $('#histDate').onchange=()=>{ $('#histMonth').value=''; histShow=40; renderLog()
 $('#histMonth').onchange=()=>{ $('#histDate').value=''; histShow=40; renderLog(); };
 $('#histClear').onclick=()=>{ histWho=''; $('#histStep').value=''; $('#histMonth').value=''; $('#histDate').value=''; $('#histQ').value=''; histShow=40; renderLog(); };
 $('#histQ').oninput=()=>{histShow=40; renderLog();};
+$('#leaveBtn').onclick=()=>leaveModal();
 $('#histMore').onclick=()=>{histShow+=40; renderLog();};
 $('#itemSearch').oninput=renderItems;
 $('#submitBtn').onclick=review;

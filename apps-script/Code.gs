@@ -45,6 +45,7 @@ function handle_(p) {
       case 'request':  return json_({ ok: true, result: createRequest_(p) });
       case 'reqstatus':return json_({ ok: true, result: setReqStatus_(p) });
       case 'admin':  checkAdmin_(p.adminPin); return json_({ ok: true });
+      case 'status': return json_({ ok: true, result: setStatus_(p) });
       case 'history':return json_({ ok: true, history: getHistory_(p) });
       case 'dash':   checkAdmin_(p.adminPin); return json_({ ok: true, dash: getDash_(p) });
       default:       throw new Error('Action tidak dikenali');
@@ -199,8 +200,10 @@ function getData_() {
 
   const st = ss.getSheetByName('Staff');
   // Lajur D "Dashboard" = Ya: staf ini nampak butang Dashboard (masih perlu PIN admin)
+  // Lajur C "Langkah" = tugas SOP staf (boleh lebih dari satu, pisah dengan koma)
   const staff = st.getRange(2, 1, Math.max(st.getLastRow() - 1, 1), 4).getValues()
-    .filter(r => r[0]).map(r => ({ name: r[0], role: r[1], dash: String(r[3]).trim().toLowerCase() === 'ya' }));
+    .filter(r => r[0]).map(r => ({ name: r[0], role: r[1], dash: String(r[3]).trim().toLowerCase() === 'ya',
+      duties: String(r[2] || '').split(',').map(x => x.trim()).filter(Boolean) }));
 
   const rk = ss.getSheetByName('Rekod');
   const last = rk.getLastRow();
@@ -210,7 +213,65 @@ function getData_() {
     date: fmtDate_(r[1]), step: r[2], id: r[3], name: r[4], qty: num_(r[5]), by: r[7], note: r[8]
   })) : [];
 
-  return { produk, bahan, staff, recent, now: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') };
+  return { produk, bahan, staff, recent, sop: getSop_(rk, last), now: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') };
+}
+
+// ---------------------------------------------------------------- SOP harian
+// done: { 'yyyy-MM-dd': { 'Stock out': ['Sha', ...] } } untuk 40 hari terakhir
+// status: rekod "Status harian" (Tiada aktiviti / Cuti + serah tugas / Semakan lengkap)
+function getSop_(rk, last) {
+  const n = Math.min(4000, Math.max(last - 1, 0));
+  if (!n) return { done: {}, status: [] };
+  const vals = rk.getRange(last - n + 1, 1, n, 9).getValues();
+  const min = Utilities.formatDate(new Date(Date.now() - 40 * 864e5), TZ, 'yyyy-MM-dd');
+  const who = v => String(v || '').replace(/\s*\((app|sheet|pembetulan)\)\s*$/i, '').trim();
+  const done = {}, status = [];
+  vals.forEach(r => {
+    const d = fmtDate_(r[1]); if (!d || d < min) return;
+    const step = String(r[2] || '');
+    if (step === 'Status harian') {
+      const note = String(r[8] || ''), m = /Serah kepada:\s*([^·]+)/.exec(note);
+      status.push({ date: d, duty: String(r[4] || ''), kind: note.split('·')[0].trim(), to: m ? m[1].trim() : '',
+        by: who(r[7]), time: r[0] instanceof Date ? Utilities.formatDate(r[0], TZ, 'yyyy-MM-dd HH:mm') : String(r[0]), note: note });
+      return;
+    }
+    if (!STEPS[step]) return;
+    done[d] = done[d] || {};
+    done[d][step] = done[d][step] || [];
+    const b = who(r[7]); if (done[d][step].indexOf(b) < 0) done[d][step].push(b);
+  });
+  return { done, status };
+}
+
+// Tulis status SOP: p.dates[], p.duties[], p.kind, p.to (serah kepada), p.note, p.by
+function setStatus_(p) {
+  const by = String(p.by || '').trim();
+  if (!by) throw new Error('Pilih nama staf dulu');
+  const kind = String(p.kind || '').trim();
+  if (!kind) throw new Error('Pilih alasan');
+  const to = String(p.to || '').trim();
+  if (!/^(Tiada aktiviti|Semakan lengkap)$/.test(kind) && !to) throw new Error('Wajib pilih staf untuk serah tugas');
+  const dates = (p.dates || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 31);
+  const duties = (p.duties || []).map(String).filter(Boolean).slice(0, 10);
+  if (!dates.length || !duties.length) throw new Error('Tiada tarikh / tugas dipilih');
+  const cache = CacheService.getScriptCache();
+  if (p.key && cache.get('k_' + p.key)) return { duplicate: true, rows: 0 };
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const now = new Date();
+    const note = [kind, to ? 'Serah kepada: ' + to : '', p.forWho ? 'Untuk: ' + p.forWho : '', String(p.note || '').slice(0, 200)].filter(Boolean).join(' · ');
+    const rows = [];
+    dates.forEach(d => { const m = d.split('-').map(Number);
+      duties.forEach(t => rows.push([now, new Date(m[0], m[1] - 1, m[2]), 'Status harian', 'sop', t, 0, '', by + ' (app)', note])); });
+    const rk = ss_().getSheetByName('Rekod');
+    const start = rk.getLastRow() + 1;
+    rk.getRange(start, 1, rows.length, 9).setValues(rows);
+    rk.getRange(start, 1, rows.length, 1).setNumberFormat('yyyy-mm-dd hh:mm');
+    rk.getRange(start, 2, rows.length, 1).setNumberFormat('yyyy-mm-dd');
+    SpreadsheetApp.flush();
+    if (p.key) cache.put('k_' + p.key, '1', 21600);
+    return { duplicate: false, rows: rows.length };
+  } finally { lock.releaseLock(); }
 }
 
 // ---------------------------------------------------------------- tulis
