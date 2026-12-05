@@ -360,7 +360,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v21 · Kempen</b></div>
+        <div class="sum"><span>Versi app</span><b>v22 · Kempen</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -514,6 +514,11 @@ function renderAll(){
 const KMP=()=>(D&&D.kempen)||[];
 const kmpById=id=>KMP().find(k=>k.id===id);
 const nameOf2=id=>{ const p=(D&&D.produk||[]).find(x=>x.id===id); return p?p.name:id; };
+const kmpAck=k=>(D&&D.sop&&D.sop.status||[]).find(x=>x.kind==='Akui kempen'&&x.duty==='Kempen: '+k.name);
+async function ackKempen(k){
+  if(!confirm(`Akui kempen "${k.name}" (${dmy(k.from)}–${dmy(k.to)})?\nGift: ${k.gifts.map(nameOf2).join(', ')}\n\nSaya faham dan akan rekod setiap gift keluar di "Gift kempen".`)) return;
+  try{ await sendStatus({dates:[today()],duties:['Kempen: '+k.name],kind:'Akui kempen'}); toast('✓ Kempen diakui'); load(true); }catch(e){ toast(e.message,true); }
+}
 function activeKempen(k){ return KMP().filter(x=>x.from<=k&&k<=x.to); }
 function renderKmp(){
   const show=step.k==='Gift kempen'; $('#kmpCard').classList.toggle('hidden',!show); if(!show) return;
@@ -527,9 +532,9 @@ function renderKmp(){
     if(d<k.from||d>k.to) info+=`<br><b style="color:var(--bad)">Tarikh ${dmy(d)} di luar tempoh kempen.</b>`;
     if(k.trigger&&D.sop&&D.sop.done&&D.sop.done[d]&&D.sop.done[d]['Stock out']) info+=`<br>Semak: ${esc(nameOf2(k.trigger))} keluar pada ${dmy(d)} — bandingkan dengan jumlah gift.`;
   }
-  $('#kmpInfo').innerHTML=info||'Pilih kempen. Tiada? Tekan "+ Kempen baru".';
+  $('#kmpInfo').innerHTML=info||(isOwner(meName())?'Pilih kempen. Tiada? Tekan "+ Kempen baru".':'Pilih kempen. Kempen dicipta oleh Admin — tiada dalam senarai? Hubungi Admin.');
   $('#kmpInfo').classList.toggle('hidden',false);
-  $('#kmpNew').classList.toggle('hidden',!isHead(meName()));
+  $('#kmpNew').classList.toggle('hidden',!isOwner(meName()));
 }
 function kmpNewModal(){
   const P=(D.produk||[]);
@@ -545,7 +550,8 @@ function kmpNewModal(){
     <select id="kmTrig" class="input"><option value="">— tiada —</option>${P.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>
     <div style="height:10px"></div>
     <label class="f">Produk gift (free)</label>
-    <div id="kmGifts">${P.filter(x=>!/ikut order/i.test(x.group)).map(x=>`<label class="sum" style="cursor:pointer"><span>${esc(x.name)}</span><input type="checkbox" value="${esc(x.id)}"></label>`).join('')}</div>
+    <div id="kmGifts">${P.filter(x=>!/ikut order/i.test(x.group)).map(x=>`<div class="sum" style="gap:8px"><label style="flex:1;cursor:pointer;display:flex;gap:8px;align-items:center"><input type="checkbox" value="${esc(x.id)}">${esc(x.name)}</label><input class="input kmCost" data-id="${esc(x.id)}" type="number" step="0.01" min="0" placeholder="Kos RM" value="${x.cost!=null?x.cost:''}" style="width:96px;min-height:38px;padding:6px 8px"></div>`).join('')}</div>
+    <p class="muted" style="font-size:11px;margin-top:4px">Kos seunit (RM) disimpan dalam sheet Produk lajur K — untuk kira kos syarikat.</p>
     <div style="height:10px"></div>
     <label class="f">Nota (pilihan)</label><input id="kmNote" class="input" placeholder="cth: Arahan Dato, had 100 unit">
     <div style="height:14px"></div>
@@ -555,12 +561,14 @@ function kmpNewModal(){
   $('#kmBack').onclick=()=>$('#modal').classList.add('hidden');
   $('#kmSend').onclick=async()=>{
     const gifts=$$('#kmGifts input:checked').map(x=>x.value);
-    const o={name:$('#kmName').value.trim(),from:$('#kmFrom').value,to:$('#kmTo').value,syarat:$('#kmSyarat').value,trigger:$('#kmTrig').value,gifts,note:$('#kmNote').value,by:meName()};
+    const costs={}; $$('#kmGifts .kmCost').forEach(i=>{ if(gifts.includes(i.dataset.id)&&i.value!=='') costs[i.dataset.id]=Number(i.value); });
+    const o={name:$('#kmName').value.trim(),from:$('#kmFrom').value,to:$('#kmTo').value,syarat:$('#kmSyarat').value,trigger:$('#kmTrig').value,gifts,costs,note:$('#kmNote').value,by:meName()};
+    if(gifts.some(g=>costs[g]==null)&&!confirm('Kos seunit belum diisi untuk sebahagian gift. Teruskan?')) return;
     if(!o.name) return toast('Isi nama kempen',true);
     if(!gifts.length) return toast('Pilih produk gift',true);
     if(!o.from||!o.to||o.to<o.from) return toast('Semak tarikh',true);
     const b=$('#kmSend'); b.disabled=true; b.innerHTML='<span class="spin"></span>Menyimpan…';
-    try{ const j=await call('kempen',o); $('#modal').classList.add('hidden'); toast('✓ Kempen dicipta'); await load(true); $('#kmpSel').value=j.result.id; renderKmp(); }
+    try{ const j=await call('kempen',o); $('#modal').classList.add('hidden'); toast('✓ Kempen dicipta — Zulima akan diminta akui'); await load(true); $('#kmpSel').value=j.result.id; renderKmp(); }
     catch(e){ b.disabled=false; b.textContent='Cuba lagi'; toast(e.message,true); }
   };
 }
@@ -572,7 +580,7 @@ async function kmpReport(){
   const P={}; (D.produk||[]).forEach(p=>P[p.id]=p);
   const kmpOf=n=>{ const m=/Kempen:\s*([^·]+)/.exec(n||''); return m?m[1].trim():''; };
   const L=KMP().slice().sort((a,b)=>a.from<b.from?1:-1);
-  const t=today(); let html='<h2>Laporan kempen</h2>';
+  const t=today(); let html='<h2>Laporan kempen</h2>'+(isOwner(meName())?'<button class="btn" id="kmRNew" style="margin-bottom:12px">+ Kempen baru</button>':'');
   if(!L.length) html+='<p class="muted">Belum ada kempen. Cipta di Rekod → Gift kempen → + Kempen baru.</p>';
   let gCost=0;
   L.forEach(k=>{
@@ -583,8 +591,10 @@ async function kmpReport(){
     const lines=Object.keys(g).map(id=>{ const p=P[id]||{}; const c=p.cost!=null?p.cost*g[id]:null; if(c==null) noCost=true; else cost+=c; val+=(p.price||0)*g[id];
       return `<div class="sum"><span>${esc(p.name||id)}</span><b>${fmt(g[id])} unit${c!=null?' · RM'+c.toFixed(2):''}</b></div>`; }).join('');
     gCost+=cost;
+    const ack=kmpAck(k);
     const stt=t<k.from?'<span class="pill new">Akan datang</span>':t>k.to?'<span class="pill na">Tamat</span>':'<span class="pill ok">Aktif</span>';
     html+=`<div class="card" style="margin-bottom:10px"><div class="sum" style="border:0"><span><b>${esc(k.name)}</b><br><span class="muted" style="font-size:12px">${dmy(k.from)} – ${dmy(k.to)}${k.syarat?' · '+esc(k.syarat):''}</span></span>${stt}</div>
+      <div class="sum"><span>Diakui Head</span><b>${ack?'✅ '+esc(ack.by)+' · '+tdm(ack.time):'<span style="color:var(--bad)">Belum diakui</span>'}</b></div>
       ${lines||'<p class="muted" style="font-size:13px">Belum ada gift direkod.</p>'}
       <div class="sum"><span>Jumlah gift</span><b>${fmt(tot)} unit</b></div>
       <div class="sum"><span>Kos syarikat (kos seunit)</span><b>${tot?'RM'+cost.toFixed(2):'—'}${noCost?' *':''}</b></div>
@@ -595,6 +605,7 @@ async function kmpReport(){
   if(L.length) html+=`<div class="sum"><span><b>Jumlah kos gift semua kempen</b></span><b>RM${gCost.toFixed(2)}</b></div>`;
   html+='<div style="height:12px"></div><button class="btn ghost" id="kmRClose">Tutup</button>';
   $('#sheet').innerHTML=html; $('#kmRClose').onclick=()=>$('#modal').classList.add('hidden');
+  if($('#kmRNew')) $('#kmRNew').onclick=kmpNewModal;
 }
 
 // ---------------------------------------------------------- SOP: tugasan harian, cuti & serah tugas
@@ -615,6 +626,7 @@ const dow=k=>new Date(k+'T12:00:00Z').getUTCDay();
 const meName=()=>store.get('me','');
 const staffOf=n=>(D&&D.staff||[]).find(s=>s.name===n)||{};
 const isHead=n=>/head operasi|admin|pemilik/i.test(staffOf(n).role||'');
+const isOwner=n=>/admin|pemilik/i.test(staffOf(n).role||'');
 function dutyDue(duty,k){ const d=DUTY[duty]; if(!d) return false; if(d.kmp) return activeKempen(k).length>0; return d.weekly!=null?dow(k)===d.weekly:true; }
 function stLatest(k,duty){ // status terkini utk (tarikh,tugas)
   const L=(D&&D.sop&&D.sop.status||[]).filter(x=>x.date===k&&x.duty===duty&&x.kind!=='Semakan lengkap');
@@ -652,7 +664,9 @@ function myTasks(){
     dutyDates(x.duty).forEach(k=>{ const st=dutyState(x.owner,x.duty,k);
       if(st.s==='handed'&&st.to===me) L.push({owner:x.owner,duty:x.duty,k,st,fromOther:true}); });
   });
-  return L.sort((a,b)=>a.k<b.k?-1:1);
+  // kempen baru yang belum diakui oleh Head operasi
+  if(/head operasi/i.test(staffOf(me).role||'')) KMP().filter(k=>k.to>=today()&&!kmpAck(k)).forEach(k=>L.unshift({owner:me,duty:'__ack',k:today(),st:{s:'today'},kmp:k}));
+  return L.sort((a,b)=>a.duty==='__ack'?-1:b.duty==='__ack'?1:(a.k<b.k?-1:1));
 }
 function renderTasks(){
   const me=meName(); const card=$('#taskCard');
@@ -661,6 +675,7 @@ function renderTasks(){
   const L=myTasks(), late=L.filter(t=>t.st.s!=='today').length;
   $('#taskBadge').innerHTML=L.length?`<span class="pill ${late?'neg':'buy'}">${late?late+' tertunggak':'hari ini'}</span>`:'<span class="pill ok">✓ semua lengkap</span>';
   $('#taskList').innerHTML=L.map((t,i)=>{
+    if(t.duty==='__ack') return `<div class="task"><div class="m"><b>🎁 Kempen baru: ${esc(t.kmp.name)}</b><span>${dmy(t.kmp.from)}–${dmy(t.kmp.to)}${t.kmp.syarat?' · '+esc(t.kmp.syarat):''} · Gift: ${esc(t.kmp.gifts.map(nameOf2).join(', '))} · oleh ${esc(t.kmp.by)}</span></div><div class="acts"><button class="pri" data-a="ack" data-i="${i}">Akui &amp; faham</button></div></div>`;
     const d=Object.assign({},DUTY[t.duty]); if(d.kmp) d.t='Gift kempen: '+activeKempen(t.k).map(k=>k.name).join(', ');
     const lbl=t.k===today()?'hari ini':dmy(t.k)+' ('+['Ahd','Isn','Sel','Rab','Kha','Jum','Sab'][dow(t.k)]+')';
     const sub=t.fromOther?`Diserah oleh ${esc(t.owner)} (${esc(t.st.kind)})`:t.st.s==='today'?'Isi sebelum balik':'Belum diisi — tertunggak';
@@ -674,6 +689,7 @@ function renderTasks(){
     if(b.dataset.a==='none') markNone(t);
     if(b.dataset.a==='leave') leaveModal({owner:t.owner,duties:[t.duty],from:t.k});
     if(b.dataset.a==='sup') tab('sejarah');
+    if(b.dataset.a==='ack') ackKempen(t.kmp);
   });
   $('#leaveBtn').classList.toggle('hidden',!(staffOf(me).duties||[]).some(x=>DUTY[x]&&!DUTY[x].sup)&&!isHead(me));
 }

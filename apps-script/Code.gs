@@ -234,7 +234,7 @@ function getKempen_(ss) {
 function createKempen_(p) {
   const by = String(p.by || '').trim();
   const st = ss_().getSheetByName('Staff').getRange('A2:B30').getValues().find(r => r[0] === by);
-  if (!st || !/head operasi|admin|pemilik/i.test(String(st[1]))) throw new Error('Hanya Head operasi / Admin boleh cipta kempen');
+  if (!st || !/admin|pemilik/i.test(String(st[1]))) throw new Error('Hanya Admin boleh cipta kempen');
   const name = String(p.name || '').trim().slice(0, 80);
   const d = x => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(x || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
   const from = d(p.from), to = d(p.to);
@@ -251,6 +251,13 @@ function createKempen_(p) {
     sh.appendRow([id, name, from, to, String(p.syarat || '').slice(0, 120), String(p.trigger || ''), gifts.join(', '), by, new Date(), String(p.note || '').slice(0, 200)]);
     const r = sh.getLastRow();
     sh.getRange(r, 3, 1, 2).setNumberFormat('yyyy-mm-dd'); sh.getRange(r, 9).setNumberFormat('yyyy-mm-dd hh:mm');
+    // kos seunit gift (Produk lajur K) — dikemas kini oleh Admin
+    const costs = p.costs || {};
+    if (Object.keys(costs).length) {
+      const pr = ss_().getSheetByName('Produk');
+      const ids = pr.getRange(2, 1, Math.max(pr.getLastRow() - 1, 1), 1).getValues();
+      ids.forEach((x, i) => { const c = Number(costs[x[0]]); if (x[0] && costs[x[0]] !== '' && costs[x[0]] != null && isFinite(c) && c >= 0) pr.getRange(i + 2, 11).setValue(c); });
+    }
     return { id };
   } finally { lock.releaseLock(); }
 }
@@ -289,7 +296,7 @@ function setStatus_(p) {
   const kind = String(p.kind || '').trim();
   if (!kind) throw new Error('Pilih alasan');
   const to = String(p.to || '').trim();
-  if (!/^(Tiada aktiviti|Semakan lengkap)$/.test(kind) && !to) throw new Error('Wajib pilih staf untuk serah tugas');
+  if (!/^(Tiada aktiviti|Semakan lengkap|Akui kempen)$/.test(kind) && !to) throw new Error('Wajib pilih staf untuk serah tugas');
   const dates = (p.dates || []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 31);
   const duties = (p.duties || []).map(String).filter(Boolean).slice(0, 10);
   if (!dates.length || !duties.length) throw new Error('Tiada tarikh / tugas dipilih');
