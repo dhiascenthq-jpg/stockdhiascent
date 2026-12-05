@@ -360,7 +360,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v24 · Kempen</b></div>
+        <div class="sum"><span>Versi app</span><b>v25 · SOP 2027</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -602,7 +602,9 @@ async function kmpReport(){
 }
 
 // ---------------------------------------------------------- SOP: tugasan harian, cuti & serah tugas
-const SOP_START=(window.DHIA_CONFIG&&DHIA_CONFIG.SOP_START)||'2026-12-01';
+const SOP_START=(window.DHIA_CONFIG&&DHIA_CONFIG.SOP_START)||'2026-12-06';  // tempoh percubaan mula
+const SOP_WAJIB=(window.DHIA_CONFIG&&DHIA_CONFIG.SOP_WAJIB)||'2027-01-01';  // SOP wajib mulai
+const trial=()=>today()<SOP_WAJIB;
 const SUP_START=(window.DHIA_CONFIG&&DHIA_CONFIG.SUP_START)||'2026-12-06'; // semakan Head mula
 const DUTY={ // tugas -> langkah rekod yang menandakan siap
   'Stock out':{step:'Stock out',t:'Stock out jualan'},
@@ -667,7 +669,7 @@ function renderTasks(){
   if(!D||!D.sop){ card.classList.add('hidden'); return; }
   card.classList.remove('hidden');
   const L=myTasks(), late=L.filter(t=>t.st.s!=='today').length;
-  $('#taskBadge').innerHTML=L.length?`<span class="pill ${late?'neg':'buy'}">${late?late+' tertunggak':'hari ini'}</span>`:'<span class="pill ok">✓ semua lengkap</span>';
+  $('#taskBadge').innerHTML=(trial()?'<span class="pill new" style="margin-right:4px">Percubaan · wajib 1 Jan 2027</span>':'')+(L.length?`<span class="pill ${late&&!trial()?'neg':'buy'}">${late?late+' tertunggak':'hari ini'}</span>`:'<span class="pill ok">✓ semua lengkap</span>');
   $('#taskList').innerHTML=L.map((t,i)=>{
     if(t.duty==='__ack') return `<div class="task"><div class="m"><b>🎁 Kempen baru: ${esc(t.kmp.name)}</b><span>${dmy(t.kmp.from)}–${dmy(t.kmp.to)}${t.kmp.syarat?' · '+esc(t.kmp.syarat):''} · Gift: ${esc(t.kmp.gifts.map(nameOf2).join(', '))} · oleh ${esc(t.kmp.by)}</span></div><div class="acts"><button class="pri" data-a="ack" data-i="${i}">Akui &amp; faham</button></div></div>`;
     const d=Object.assign({},DUTY[t.duty]); if(d.kmp) d.t='Gift kempen: '+activeKempen(t.k).map(k=>k.name).join(', ');
@@ -676,7 +678,7 @@ function renderTasks(){
     let acts='';
     if(d.sup) acts=`<button class="pri" data-a="sup" data-i="${i}">Semak</button>`;
     else acts=`<button class="pri" data-a="fill" data-i="${i}">Isi</button><button data-a="none" data-i="${i}">Tiada aktiviti</button>${t.fromOther?'':`<button data-a="leave" data-i="${i}">Cuti / serah</button>`}`;
-    return `<div class="task ${t.st.s==='open'?'late':''}"><div class="m"><b>${esc(d.t)} · ${lbl}</b><span>${sub}</span></div><div class="acts">${acts}</div></div>`;
+    return `<div class="task ${t.st.s==='open'&&t.k>=SOP_WAJIB?'late':''}"><div class="m"><b>${esc(d.t)} · ${lbl}</b><span>${sub}</span></div><div class="acts">${acts}</div></div>`;
   }).join('')||'<p class="muted" style="margin:4px 0">Tiada tugasan tertunggak. Terima kasih! 👍</p>';
   $$('#taskList button').forEach(b=>b.onclick=()=>{ const t=L[+b.dataset.i];
     if(b.dataset.a==='fill') fillTask(t);
@@ -769,6 +771,7 @@ function renderSopGrid(){
   const pend=days.filter(k=>k<t&&k>=SUP_START&&!(D.sop.status||[]).find(s=>s.date===k&&s.kind==='Semakan lengkap'));
   if(supDue&&pend.length){ const k=pend[0], clear=teamClear(k);
     html+=`<div style="height:10px"></div><button class="btn ${clear?'':'ghost'}" id="supBtn" ${clear?'':'disabled'}>${clear?'Sahkan semakan SOP '+dmy(k):'Semakan '+dmy(k)+': masih ada ❌ — uruskan dulu'}</button>`; }
+  if(trial()) html+=`<div class="hint" style="margin-top:10px">Tempoh percubaan Disember 2026 — SOP <b>wajib mulai 1 Januari 2027</b>. Kepatuhan dikira mulai tarikh itu.</div>`;
   html+=`<div class="sopkey">✅ siap · ➖ tiada aktiviti · 🔁 diserah (cuti/sakit) · ⏳ hari ini · ❌ belum diisi${head?' · <b>tekan ❌ untuk uruskan</b>':''}</div>`;
   box.innerHTML=html;
   $$('#sopGrid td.c').forEach(c=>c.onclick=()=>{ const x=rows[+c.dataset.r], k=c.dataset.k; const st=dutyState(x.owner,x.duty,k);
