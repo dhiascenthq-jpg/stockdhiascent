@@ -360,7 +360,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v23 · Kempen</b></div>
+        <div class="sum"><span>Versi app</span><b>v24 · Kempen</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -639,7 +639,8 @@ function dutyState(owner,duty,k){
 }
 function dutyDates(duty){ const out=[], t=today(), sup=DUTY[duty]&&DUTY[duty].sup; for(let k=sup?SUP_START:SOP_START;k<=t;k=addD(k,1)) if(dutyDue(duty,k)&&!(sup&&k>=t)) out.push(k); return out; }
 function teamDuties(){ const L=[]; (D&&D.staff||[]).forEach(s=>(s.duties||[]).forEach(d=>{ if(DUTY[d]) L.push({owner:s.name,duty:d}); }));
-  if(KMP().length){ const h=(D.staff||[]).find(s=>/head operasi/i.test(s.role||''))||(D.staff||[]).find(s=>isHead(s.name)); if(h&&!L.find(x=>x.owner===h.name&&x.duty==='Gift kempen')) L.push({owner:h.name,duty:'Gift kempen'}); }
+  // Gift kempen: staf yang ada tugas "Gift kempen" (lajur C sheet Staff); kalau tiada, Head operasi
+  if(KMP().length&&!L.find(x=>x.duty==='Gift kempen')){ const h=(D.staff||[]).find(s=>/head operasi/i.test(s.role||''))||(D.staff||[]).find(s=>isHead(s.name)); if(h) L.push({owner:h.name,duty:'Gift kempen'}); }
   return L; }
 // semua tugas pasukan untuk tarikh k sudah selesai/diurus?
 function teamClear(k){ return teamDuties().filter(x=>!DUTY[x.duty].sup&&dutyDue(x.duty,k)).every(x=>{ const st=dutyState(x.owner,x.duty,k); return st.s==='done'||st.s==='none'; }); }
@@ -810,7 +811,7 @@ function fullNote(){
 const platOf=note=>{ const m=/Platform:\s*([^·]+)/.exec(note||''); return m?m[1].trim():'Tidak dinyatakan'; };
 
 function renderSteps(){
-  $('#steps').innerHTML=STEPS.map((s,i)=>(s.head&&!isHead(meName())&&step.k!==s.k)?'':`<button class="step ${s.k===step.k?'on':''}" data-i="${i}"><b>${s.t}</b><span>${s.s}</span></button>`).join('');
+  $('#steps').innerHTML=STEPS.map((s,i)=>(s.head&&!isHead(meName())&&!(staffOf(meName()).duties||[]).includes(s.k)&&step.k!==s.k)?'':`<button class="step ${s.k===step.k?'on':''}" data-i="${i}"><b>${s.t}</b><span>${s.s}</span></button>`).join('');
   $$('#steps .step').forEach(b=>b.onclick=()=>{
     const ns=STEPS[+b.dataset.i];
     if(ns.k!==step.k && Object.keys(qty).length && !confirm('Tukar langkah? Kuantiti yang diisi akan dikosongkan.')) return;
@@ -820,7 +821,7 @@ function renderSteps(){
   const h=$('#stepHint'); h.textContent=step.hint; h.className='hint'+(step.warn?' warn':'');
   $('#submitBtn').textContent=step.k+' · semak & hantar';
   const ak=activeKempen($('#date').value||today());
-  if(step.k==='Stock out'&&ak.length) h.innerHTML=esc(step.hint)+'<br><b>🎁 Kempen aktif: '+ak.map(k=>esc(k.name)).join(', ')+'.</b> Gift '+ak.map(k=>esc(k.gifts.map(nameOf).join(', '))).join(' / ')+' JANGAN masuk Stock out — Zulima rekod di Gift kempen.';
+  if(step.k==='Stock out'&&ak.length) h.innerHTML=esc(step.hint)+'<br><b>🎁 Kempen aktif: '+ak.map(k=>esc(k.name)).join(', ')+'.</b> Gift '+ak.map(k=>esc(k.gifts.map(nameOf).join(', '))).join(' / ')+' JANGAN masuk Stock out — Ashikin rekod di Gift kempen semasa packing.';
   renderRet(); renderKmp();
 }
 function itemsFor(kind){
