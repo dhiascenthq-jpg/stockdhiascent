@@ -365,7 +365,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v27 · Undo</b></div>
+        <div class="sum"><span>Versi app</span><b>v28 · Auto bahan</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -442,7 +442,7 @@ const STEPS = [
   {k:'Kira stok',   t:'Kira stok',    s:'Kiraan fizikal', kind:'semua', warn:true,
    hint:'Isi jumlah sebenar yang dikira. Baki app akan reset kepada nombor ini. Buat selepas semua rekod hari ini dimasukkan.'},
   {k:'Guna bahan',  t:'Guna bahan',   s:'Rosak / packing', kind:'bahan',
-   hint:'Untuk bahan rosak dan bahan packing (flyers, parcel, cellotape). Fridge magnet untuk Set Sinaran ditolak automatik.'},
+   hint:'Untuk bahan PACKING sahaja: flyers, parcel, cellotape, paper roll, kotak phero, kotak segak. Botol, pati, minyak, sticker, kotak AF / Sinaran / 5 in 1 &amp; fridge magnet DITOLAK AUTOMATIK bila Stock in / Stock out — jangan isi di sini, kecuali ROSAK (tulis "rosak" dalam nota).'},
   {k:'Gift kempen', t:'Gift kempen',  s:'Free untuk kempen', kind:'produk', head:true,
    hint:'Produk FREE untuk kempen. Pilih kempen, isi jumlah gift keluar hari itu. Gift ini JANGAN dimasukkan dalam Stock out.'},
   {k:'Terima bahan',t:'Terima bahan', s:'Barang dari supplier', kind:'bahan',
@@ -1146,6 +1146,8 @@ function mixItems(){ const out=[]; if(!mixOn()) return out;
   MIXES.forEach(m=>{ if(mixNeed(m)>0) Object.entries(mix[m.set]||{}).forEach(([id,q])=>{ if(q>0) out.push({id,qty:q,note:m.note,name:nameOf(id)+' ('+m.note.toLowerCase()+')'}); }); });
   return out; }
 
+// bahan yang ditolak automatik (resepi refill / set) — Guna bahan hanya jika rosak
+const AUTO_BAHAN=id=>/^(pati-|sticker-|minyak-|bahan-peram)/.test(id)||['botol-phero','botol-3ml','botol-af','botol-ga','kotak-af','kotak-sinaran','kotak-kk','fridge-magnet'].includes(id);
 // ---------------------------------------------------------- batal rekod (undo)
 async function undoRows(rows,label){
   const reason=prompt(`Batalkan ${label}?\n\nRekod tidak dipadam — ditanda "dibatalkan" dan tidak dikira dalam baki.\nSebab (pilihan):`,'Tersalah isi');
@@ -1164,6 +1166,8 @@ function undoBar(start,count,label){
 
 // ---------------------------------------------------------- submit
 function review(){
+  if(step.k==='Guna bahan'){ const au=Object.keys(qty).filter(id=>Number(qty[id])>0&&AUTO_BAHAN(id));
+    if(au.length&&!/rosak|pecah|bocor|hilang/i.test($('#note').value)){ toast(`${au.map(nameOf).join(', ')} ditolak AUTOMATIK bila refill/jual. Isi hanya jika rosak — tulis "rosak" dalam nota.`,true); return; } }
   if(step.k==='Gift kempen' && !kmpById($('#kmpSel').value)){ toast('Pilih kempen dulu',true); $('#kmpCard').scrollIntoView({behavior:'smooth',block:'center'}); return; }
   if(step.k==='Masuk balik' && !retPlat){ toast('Pilih platform return dulu',true); $('#retCard').scrollIntoView({behavior:'smooth',block:'center'}); return; }
   if(mixOn()) for(const m of MIXES){ const need=mixNeed(m); if(need>0&&mixSum(m)!==need){ toast(`Pecahan bauan ${m.t}: ${fmt(mixSum(m))} / ${fmt(need)} botol — betulkan dulu`,true); $('#mixCard').scrollIntoView({behavior:'smooth',block:'center'}); return; } }
