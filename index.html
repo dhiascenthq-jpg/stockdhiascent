@@ -79,6 +79,10 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
 .seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
 .log{padding:10px 0;border-bottom:1px solid #f0ebe3;display:flex;gap:10px}
 .log:last-child{border-bottom:0}
+ #undoBar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom));z-index:60;background:var(--ink);color:#fff;border-radius:14px;padding:10px 10px 10px 16px;display:flex;gap:12px;align-items:center;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:92vw}
+#undoBar span{white-space:nowrap}
+#undoBar button{background:var(--gold);color:var(--ink);border:0;border-radius:10px;padding:8px 12px;font-weight:800;font-size:13px;white-space:nowrap}
+#undoBar.hidden{display:none}
 .taskhd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
 .task{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px 0;border-bottom:1px solid #f0ebe3}.task:last-child{border-bottom:0}
 .task .m{flex:1 1 100%;min-width:0}.task .m b{font-size:14px;display:block}.task .m span{font-size:12px;color:var(--muted)}
@@ -361,7 +365,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v26 · Pecahan bauan</b></div>
+        <div class="sum"><span>Versi app</span><b>v27 · Undo</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -430,7 +434,7 @@ const today = () => { const d=new Date(); d.setMinutes(d.getMinutes()-d.getTimez
 
 const STEPS = [
   {k:'Stock out',   t:'Stock out',    s:'Ambil untuk packing', kind:'produk',
-   hint:'Set Sinaran: isi jumlah set sahaja — GA, KK, Kotak Sinaran & Fridge magnet ditolak automatik. Perfume 11ml yang customer pilih, isi pada bau itu. KK 5 in 1: isi jumlah pakej — 5 KK & 1 kotak ditolak automatik.'},
+   hint:'Set Sinaran / Phero 5 in 1 / KK 5 in 1: isi jumlah set atau pakej sahaja — kotak, GA, KK & fridge magnet ditolak automatik. Bauan pilihan customer diisi di kotak "Pecahan bauan" yang keluar di bawah. Tersalah isi? Tekan ↩ Batal selepas hantar.'},
   {k:'Stock in',    t:'Stock in',     s:'Refill siap masuk stor', kind:'produk',
    hint:'Botol, pati, sticker & kotak ditolak automatik ikut resepi. Jangan rekod Guna bahan untuk refill ini.'},
   {k:'Masuk balik', t:'Masuk balik',  s:'Return pelanggan', kind:'produk', warn:true,
@@ -975,13 +979,17 @@ function renderLog(){
   const shown=groups.slice(0,histShow);
   $('#logList').innerHTML=retSum+shown.map(g=>{
     const tot=g.items.reduce((a,r)=>a+(Number(r[6])||0),0);
-    const flag=/berganda|dianjak|dibetulkan/i.test(g.step+' '+g.items.map(r=>r[8]).join(' '));
+    const flag=/berganda|dianjak|dibetulkan|dibatalkan/i.test(g.step+' '+g.items.map(r=>r[8]).join(' '));
+    const me=meName(), age=(Date.now()-new Date(String(g.time).replace(' ','T')+':00+08:00'))/36e5;
+    const canUndo=HIST&&g.items.every(r=>r[0])&&STEPS.some(x=>x.k===g.step)&&g.step!=='Kira stok'&&(isHead(me)||(g.by===me&&age<24));
     return `<details class="hb"><summary><div class="av">${esc((g.by||'?')[0].toUpperCase())}</div>
-      <div class="m"><b>${esc(g.by)}</b> <span class="tag">${esc(g.step)}</span>${g.step==='Masuk balik'?`<span class="pill ${platOf(g.items[0][8])==='Tidak dinyatakan'?'na':'new'}">${esc(platOf(g.items[0][8]))}</span>`:''}${flag?'<span class="pill buy">dibetulkan</span>':''}
+      <div class="m"><b>${esc(g.by)}</b> <span class="tag">${esc(g.step)}</span>${g.step==='Masuk balik'?`<span class="pill ${platOf(g.items[0][8])==='Tidak dinyatakan'?'na':'new'}">${esc(platOf(g.items[0][8]))}</span>`:''}${flag?(/dibatalkan/i.test(g.step)?'<span class="pill neg">dibatalkan</span>':'<span class="pill buy">dibetulkan</span>'):''}
       <span>Untuk ${dmy(g.date)} · dimasukkan ${tdm(g.time)} (${relTime(g.time)})</span></div>
       <div class="t">${g.items.length===1?fmt(g.items[0][6]):g.items.length+' item'}<span>${g.items.length===1?esc(g.items[0][5]):'jumlah '+fmt(tot)}</span></div></summary>
-      <div class="items">${g.items.map(r=>`<div class="it"><div>${esc(r[5])}${r[8]?`<i>${esc(r[8])}</i>`:''}${r[0]?`<i>Baris ${r[0]}</i>`:''}</div><b>${fmt(r[6])}</b></div>`).join('')}</div></details>`;
+      <div class="items">${g.items.map(r=>`<div class="it"><div>${esc(r[5])}${r[8]?`<i>${esc(r[8])}</i>`:''}${r[0]?`<i>Baris ${r[0]}</i>`:''}</div><b>${fmt(r[6])}</b></div>`).join('')}
+      ${canUndo?`<button class="btn ghost sm hundo" data-rows="${g.items.map(r=>r[0]).join(',')}" style="margin-top:8px;color:var(--bad)">↩ Batal sesi ini (${g.items.length} item)</button>`:''}</div></details>`;
   }).join('')||'<p class="muted center">Tiada rekod padan.</p>';
+  $$('#logList .hundo').forEach(b=>b.onclick=()=>undoRows(b.dataset.rows.split(',').map(Number),'sesi ini'));
   $('#histMore').classList.toggle('hidden',groups.length<=histShow);
   $('#histNote').textContent = HISTERR
     ? 'Hanya 60 rekod terakhir dipaparkan. (Sejarah penuh perlu kemas kini Apps Script: '+HISTERR+')'
@@ -1138,6 +1146,22 @@ function mixItems(){ const out=[]; if(!mixOn()) return out;
   MIXES.forEach(m=>{ if(mixNeed(m)>0) Object.entries(mix[m.set]||{}).forEach(([id,q])=>{ if(q>0) out.push({id,qty:q,note:m.note,name:nameOf(id)+' ('+m.note.toLowerCase()+')'}); }); });
   return out; }
 
+// ---------------------------------------------------------- batal rekod (undo)
+async function undoRows(rows,label){
+  const reason=prompt(`Batalkan ${label}?\n\nRekod tidak dipadam — ditanda "dibatalkan" dan tidak dikira dalam baki.\nSebab (pilihan):`,'Tersalah isi');
+  if(reason===null) return false;
+  try{ const j=await call('undo',{rows,by:meName(),reason}); toast(`↩ ${j.result.rows} rekod dibatalkan`); load(true); if(HIST) loadHist(); return true; }
+  catch(e){ toast(e.message,true); return false; }
+}
+function undoBar(start,count,label){
+  let bar=$('#undoBar'); if(!bar){ bar=document.createElement('div'); bar.id='undoBar'; document.body.appendChild(bar); }
+  let left=30;
+  const draw=()=>{ bar.innerHTML=`<span>✓ ${esc(label)}</span><button>↩ Batal (${left}s)</button>`; bar.querySelector('button').onclick=async()=>{ clearInterval(bar._t); bar.classList.add('hidden');
+    const rows=[]; for(let i=0;i<count;i++) rows.push(start+i); await undoRows(rows,'rekod yang baru dihantar'); }; };
+  bar.classList.remove('hidden'); draw(); clearInterval(bar._t);
+  bar._t=setInterval(()=>{ left--; if(left<=0){ clearInterval(bar._t); bar.classList.add('hidden'); } else draw(); },1000);
+}
+
 // ---------------------------------------------------------- submit
 function review(){
   if(step.k==='Gift kempen' && !kmpById($('#kmpSel').value)){ toast('Pilih kempen dulu',true); $('#kmpCard').scrollIntoView({behavior:'smooth',block:'center'}); return; }
@@ -1178,7 +1202,9 @@ function review(){
     try{
       const j=await call('record',{step:step.k,date,by,note:fullNote(),key,items:rows.map(r=>({id:r.id,qty:r.qty})).concat(mixItems().map(r=>({id:r.id,qty:r.qty,note:r.note})))});
       $('#modal').classList.add('hidden');
-      toast(j.result.duplicate?'Rekod ini sudah dihantar tadi':`✓ ${j.result.rows} rekod disimpan`);
+      if(j.result.duplicate) toast('Rekod ini sudah dihantar tadi');
+      else if(j.result.start) undoBar(j.result.start,j.result.count,`${j.result.rows} rekod disimpan`);
+      else toast(`✓ ${j.result.rows} rekod disimpan`);
       qty={}; mix={}; $('#note').value=''; $('#retOrder').value=''; retPlat=''; retWhy=''; renderRet(); renderItems(); load(true);
     }catch(e){ b.disabled=false; b.textContent='Cuba lagi'; toast(e.message,true); }
   };

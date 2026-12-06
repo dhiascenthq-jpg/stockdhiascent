@@ -46,6 +46,7 @@ function handle_(p) {
       case 'request':  return json_({ ok: true, result: createRequest_(p) });
       case 'reqstatus':return json_({ ok: true, result: setReqStatus_(p) });
       case 'admin':  checkAdmin_(p.adminPin); return json_({ ok: true });
+      case 'undo': return json_({ ok: true, result: undo_(p) });
       case 'kempen': return json_({ ok: true, result: createKempen_(p) });
       case 'status': return json_({ ok: true, result: setStatus_(p) });
       case 'history':return json_({ ok: true, history: getHistory_(p) });
@@ -219,6 +220,44 @@ function getData_() {
   return { produk, bahan, staff, recent, kempen, sop: getSop_(rk, last), now: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm') };
 }
 
+// ---------------------------------------------------------------- batal rekod (undo)
+// Tidak memadam baris: langkah ditukar kepada "<langkah> (dibatalkan)" supaya formula abaikan, jejak audit kekal.
+// Staf: rekod sendiri dalam 24 jam. Head operasi / Admin: semua rekod. "Kira stok" tidak boleh dibatalkan.
+function undo_(p) {
+  const by = String(p.by || '').trim();
+  if (!by) throw new Error('Pilih nama staf dulu');
+  const st = ss_().getSheetByName('Staff').getRange('A2:B40').getValues().find(r => r[0] === by);
+  const boss = !!st && /head operasi|admin|pemilik/i.test(String(st[1]));
+  const rowsIn = (p.rows || []).map(Number).filter(n => n >= 2).slice(0, 200);
+  if (!rowsIn.length) throw new Error('Tiada rekod dipilih');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const rk = ss_().getSheetByName('Rekod');
+    const now = new Date(), stamp = Utilities.formatDate(now, TZ, 'dd/MM HH:mm');
+    const who = v => String(v || '').replace(/\s*\((app|sheet|pembetulan)\)\s*$/i, '').trim();
+    const why = String(p.reason || '').slice(0, 120);
+    const todo = [];
+    rowsIn.forEach(n => {
+      const r = rk.getRange(n, 1, 1, 9).getValues()[0];
+      const step = String(r[2] || '');
+      if (!STEPS[step]) throw new Error('Baris ' + n + ' tidak boleh dibatalkan (' + (step || 'kosong') + ')');
+      if (step === 'Kira stok') throw new Error('Kira stok tidak boleh dibatalkan — buat kiraan semula');
+      if (p.expect && p.expect[n] && String(p.expect[n]) !== String(r[3])) throw new Error('Rekod sudah berubah — muat semula');
+      if (!boss) {
+        if (who(r[7]) !== by) throw new Error('Hanya rekod sendiri boleh dibatalkan (minta Zulima)');
+        if (!(r[0] instanceof Date) || now - r[0] > 24 * 3600e3) throw new Error('Lebih 24 jam — minta Zulima batalkan');
+      }
+      todo.push({ n, step, note: String(r[8] || '') });
+    });
+    todo.forEach(t => {
+      rk.getRange(t.n, 3).setValue(t.step + ' (dibatalkan)');
+      rk.getRange(t.n, 9).setValue([t.note, 'Dibatalkan oleh ' + by + ' ' + stamp + (why ? ': ' + why : '')].filter(Boolean).join(' · '));
+    });
+    SpreadsheetApp.flush();
+    return { rows: todo.length };
+  } finally { lock.releaseLock(); }
+}
+
 // ---------------------------------------------------------------- kempen (gift)
 // Tab Kempen: A ID, B Nama, C Mula, D Tamat, E Syarat, F Produk syarat (ID), G Gift (ID, koma), H Oleh, I Masa, J Nota
 function getKempen_(ss) {
@@ -367,7 +406,7 @@ function record_(p) {
     rk.getRange(start, 2, rows.length, 1).setNumberFormat('yyyy-mm-dd');
     SpreadsheetApp.flush();
     if (p.key) cache.put('k_' + p.key, '1', 21600);
-    return { duplicate: false, rows: rows.length };
+    return { duplicate: false, rows: rows.length, start: start, count: rows.length };
   } finally {
     lock.releaseLock();
   }
