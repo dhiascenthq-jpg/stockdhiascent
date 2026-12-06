@@ -288,6 +288,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
         <div class="search"><input id="itemSearch" class="input" placeholder="Cari item…"></div>
         <div id="items"></div>
       </div>
+      <div class="card hidden" id="mixCard"></div>
       <div class="card hidden" id="kmpCard">
         <label class="f">Kempen <span style="color:var(--bad)">*wajib</span></label>
         <select id="kmpSel" class="input"></select>
@@ -360,7 +361,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v25 · SOP 2027</b></div>
+        <div class="sum"><span>Versi app</span><b>v26 · Pecahan bauan</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -863,6 +864,7 @@ function updateSubmit(){
   const n=Object.keys(qty).length;
   $('#submitBtn').disabled=!n;
   $('#submitBtn').textContent=n?`${step.k} · ${n} item · semak & hantar`:step.k+' · isi kuantiti dulu';
+  renderMix();
 }
 function renderBaki(){
   if(!D) return;
@@ -1102,10 +1104,45 @@ function goRecord(k,id){
     setTimeout(()=>row.classList.remove('flash'),1700); }
 }
 
+// ---------------------------------------------------------- pecahan bauan set / pakej
+const SCENTS=[['roses','Roses'],['black-sweet','Black Sweet'],['amour-luxe','Amour Luxe'],['iron-monarch','Iron Monarch'],['golden-majesty','Golden Majesty']];
+const MIXES=[ // set/pakej yang bauannya ikut pilihan customer
+  {set:'set-sinaran', t:'Set Sinaran', size:'11ml', per:1, note:'Dalam Set Sinaran'},
+  {set:'phero-5in1',  t:'Phero 5 in 1', size:'3ml', per:5, note:'Dalam Phero 5 in 1', even:true}
+];
+let mix={};  // mix['set-sinaran']={'roses-11ml':2,...}
+const mixOn=()=>['Stock out','Gift kempen'].includes(step.k);
+const mixNeed=m=>Number(qty[m.set]||0)*m.per;
+const mixSum=m=>Object.values(mix[m.set]||{}).reduce((a,v)=>a+(Number(v)||0),0);
+function renderMix(){
+  const box=$('#mixCard'); const act=mixOn()?MIXES.filter(m=>mixNeed(m)>0):[];
+  box.classList.toggle('hidden',!act.length); if(!act.length){ box.innerHTML=''; return; }
+  box.innerHTML='<label class="f">3 · Pecahan bauan (pilihan customer) <span style="color:var(--bad)">*wajib</span></label>'+act.map(m=>{
+    const need=mixNeed(m), got=mixSum(m), M=mix[m.set]||{};
+    return `<div style="margin:8px 0 14px"><div class="sum" style="border:0"><span><b>${m.t} ×${fmt(qty[m.set])}</b> → ${fmt(need)} botol Phero ${m.size}</span>
+      <b class="mixst" data-s="${m.set}" style="color:${got===need?'var(--ok)':'var(--bad)'}">${fmt(got)} / ${fmt(need)}</b></div>
+      ${m.even?`<button class="btn ghost sm mixeven" data-s="${m.set}" style="margin-bottom:6px">1 setiap varian (×${fmt(qty[m.set])})</button>`:''}
+      ${SCENTS.map(([k,n])=>{ const id=k+'-'+m.size; return `<div class="item" style="padding:6px 0">${pimg(id,'sm')}<div class="nm"><b>${n} ${m.size}</b></div>
+        <div class="qty"><button data-a="-" data-s="${m.set}" data-id="${id}">−</button><input type="number" inputmode="numeric" min="0" data-s="${m.set}" data-id="${id}" value="${M[id]||''}" placeholder="0"><button data-a="+" data-s="${m.set}" data-id="${id}">+</button></div></div>`; }).join('')}</div>`;
+  }).join('')+'<p class="muted" style="font-size:12px">Botol ini ditolak dari stok bauan masing-masing (bertanda "dalam set"). Jangan isi lagi di senarai atas.</p>';
+  const upd=(sid,id,v)=>{ mix[sid]=mix[sid]||{}; const n=Number(v); if(!v||isNaN(n)||n<=0) delete mix[sid][id]; else mix[sid][id]=n;
+    const m=MIXES.find(x=>x.set===sid), st=box.querySelector(`.mixst[data-s="${sid}"]`); const got=mixSum(m), need=mixNeed(m);
+    st.textContent=fmt(got)+' / '+fmt(need); st.style.color=got===need?'var(--ok)':'var(--bad)'; };
+  box.querySelectorAll('input').forEach(i=>i.oninput=()=>upd(i.dataset.s,i.dataset.id,i.value.trim()));
+  box.querySelectorAll('.qty button').forEach(b=>b.onclick=()=>{ const i=box.querySelector(`input[data-s="${b.dataset.s}"][data-id="${b.dataset.id}"]`);
+    let n=Number(i.value||0)+(b.dataset.a==='+'?1:-1); if(n<0)n=0; i.value=n||''; upd(b.dataset.s,b.dataset.id,String(n)); });
+  box.querySelectorAll('.mixeven').forEach(b=>b.onclick=()=>{ const m=MIXES.find(x=>x.set===b.dataset.s); mix[m.set]={};
+    SCENTS.forEach(([k])=>mix[m.set][k+'-'+m.size]=Number(qty[m.set])); renderMix(); });
+}
+function mixItems(){ const out=[]; if(!mixOn()) return out;
+  MIXES.forEach(m=>{ if(mixNeed(m)>0) Object.entries(mix[m.set]||{}).forEach(([id,q])=>{ if(q>0) out.push({id,qty:q,note:m.note,name:nameOf(id)+' ('+m.note.toLowerCase()+')'}); }); });
+  return out; }
+
 // ---------------------------------------------------------- submit
 function review(){
   if(step.k==='Gift kempen' && !kmpById($('#kmpSel').value)){ toast('Pilih kempen dulu',true); $('#kmpCard').scrollIntoView({behavior:'smooth',block:'center'}); return; }
   if(step.k==='Masuk balik' && !retPlat){ toast('Pilih platform return dulu',true); $('#retCard').scrollIntoView({behavior:'smooth',block:'center'}); return; }
+  if(mixOn()) for(const m of MIXES){ const need=mixNeed(m); if(need>0&&mixSum(m)!==need){ toast(`Pecahan bauan ${m.t}: ${fmt(mixSum(m))} / ${fmt(need)} botol — betulkan dulu`,true); $('#mixCard').scrollIntoView({behavior:'smooth',block:'center'}); return; } }
   const all=itemsFor(step.kind); const byId={}; all.forEach(x=>byId[x.id]=x);
   const rows=Object.keys(qty).map(id=>({id,qty:Number(qty[id]),name:(byId[id]||{}).name||id,baki:(byId[id]||{}).baki}));
   const date=$('#date').value, by=$('#by').value;
@@ -1122,10 +1159,13 @@ function review(){
     warn+=`<div class="hint">KK 5 in 1 ×${fmt(kk5.qty)}: app akan tolak ${fmt(kk5.qty*5)} botol Kasturi Kijang &amp; ${fmt(kk5.qty)} Kotak K.Kijang.</div>`;
   const set=rows.find(r=>r.id==='set-sinaran');
   if(step.k==='Stock out' && set)
-    warn+=`<div class="hint">Set Sinaran ×${fmt(set.qty)}: app akan tolak ${fmt(set.qty)} Getaran Aura, ${fmt(set.qty)} Kasturi Kijang, ${fmt(set.qty)} Kotak Sinaran &amp; ${fmt(set.qty)} Fridge magnet. Pastikan perfume 11ml pilihan customer juga diisi.</div>`;
+    warn+=`<div class="hint">Set Sinaran ×${fmt(set.qty)}: app akan tolak ${fmt(set.qty)} Getaran Aura, ${fmt(set.qty)} Kasturi Kijang, ${fmt(set.qty)} Kotak Sinaran &amp; ${fmt(set.qty)} Fridge magnet. Phero 11ml ditolak ikut pecahan bauan.</div>`;
+  const p5=rows.find(r=>r.id==='phero-5in1');
+  if(p5) warn+=`<div class="hint">Phero 5 in 1 ×${fmt(p5.qty)}: app akan tolak ${fmt(p5.qty*5)} botol Phero 3ml (ikut pecahan bauan) &amp; ${fmt(p5.qty)} Kotak 5 in 1.</div>`;
   if(date!==today()) warn+=`<div class="hint">Tarikh rekod: <b>${esc(date)}</b> (bukan hari ini).</div>`;
   $('#sheet').innerHTML=`<h2>${esc(step.k)}</h2><p class="muted" style="margin-top:-6px">${esc(date)} · ${esc(by)}</p>
     ${rows.map(r=>`<div class="sum"><span>${pimg(r.id,'sm')}${esc(r.name)}</span><b>${fmt(r.qty)}</b></div>`).join('')}
+    ${mixItems().map(r=>`<div class="sum" style="padding-left:14px"><span class="muted">↳ ${esc(r.name)}</span><b>${fmt(r.qty)}</b></div>`).join('')}
     ${fullNote()?`<p class="muted">Nota: ${esc(fullNote())}</p>`:''}
     ${warn}<div style="height:14px"></div>
     <button class="btn" id="sendBtn">Sahkan &amp; hantar</button><div style="height:8px"></div>
@@ -1136,10 +1176,10 @@ function review(){
     const b=$('#sendBtn'); b.disabled=true; b.innerHTML='<span class="spin"></span>Menghantar…';
     const key=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());
     try{
-      const j=await call('record',{step:step.k,date,by,note:fullNote(),key,items:rows.map(r=>({id:r.id,qty:r.qty}))});
+      const j=await call('record',{step:step.k,date,by,note:fullNote(),key,items:rows.map(r=>({id:r.id,qty:r.qty})).concat(mixItems().map(r=>({id:r.id,qty:r.qty,note:r.note})))});
       $('#modal').classList.add('hidden');
       toast(j.result.duplicate?'Rekod ini sudah dihantar tadi':`✓ ${j.result.rows} rekod disimpan`);
-      qty={}; $('#note').value=''; $('#retOrder').value=''; retPlat=''; retWhy=''; renderRet(); renderItems(); load(true);
+      qty={}; mix={}; $('#note').value=''; $('#retOrder').value=''; retPlat=''; retWhy=''; renderRet(); renderItems(); load(true);
     }catch(e){ b.disabled=false; b.textContent='Cuba lagi'; toast(e.message,true); }
   };
 }

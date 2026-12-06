@@ -322,7 +322,8 @@ function record_(p) {
   if (!m) throw new Error('Tarikh tidak sah');
   const date = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   if (step === 'Gift kempen' && !/Kempen:\s*\S/.test(String(p.note || ''))) throw new Error('Pilih kempen dulu');
-  const items = (p.items || []).map(i => ({ id: String(i.id), qty: Number(i.qty) }))
+  // i.note (pilihan) = nota khusus item, cth "Dalam Set Sinaran" untuk pecahan bauan
+  const items = (p.items || []).map(i => ({ id: String(i.id), qty: Number(i.qty), note: String(i.note || '').slice(0, 120) }))
     .filter(i => i.id && isFinite(i.qty) && (step === 'Kira stok' ? i.qty >= 0 : i.qty > 0));
   if (!items.length) throw new Error('Tiada kuantiti diisi');
 
@@ -356,7 +357,7 @@ function record_(p) {
         if (sheet === 'produk') pr.getRange(hit.row, 5, 1, 2).setValues([[it.qty, date]]);
         else bh.getRange(hit.row, 6, 1, 2).setValues([[it.qty, date]]);
       }
-      rows.push([now, date, step, it.id, hit.name, it.qty, '', by + ' (app)', note]);
+      rows.push([now, date, step, it.id, hit.name, it.qty, '', by + ' (app)', [it.note, note].filter(Boolean).join(' · ')]);
     });
 
     const rk = ss.getSheetByName('Rekod');
