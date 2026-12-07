@@ -365,7 +365,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v28 · Auto bahan</b></div>
+        <div class="sum"><span>Versi app</span><b>v29 · Akui kempen</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -521,8 +521,8 @@ const kmpById=id=>KMP().find(k=>k.id===id);
 const nameOf2=id=>{ const p=(D&&D.produk||[]).find(x=>x.id===id); return p?p.name:id; };
 const kmpAck=k=>(D&&D.sop&&D.sop.status||[]).find(x=>x.kind==='Akui kempen'&&x.duty==='Kempen: '+k.name);
 async function ackKempen(k){
-  if(!confirm(`Akui kempen "${k.name}" (${dmy(k.from)}–${dmy(k.to)})?\nGift: ${k.gifts.map(nameOf2).join(', ')}\n\nSaya faham dan akan rekod setiap gift keluar di "Gift kempen".`)) return;
-  try{ await sendStatus({dates:[today()],duties:['Kempen: '+k.name],kind:'Akui kempen'}); toast('✓ Kempen diakui'); load(true); }catch(e){ toast(e.message,true); }
+  if(!confirm(`Akui kempen "${k.name}" (${dmy(k.from)}–${dmy(k.to)})?\nGift: ${k.gifts.map(nameOf2).join(', ')}\n\nSaya faham dan akan pastikan setiap gift keluar direkod di "Gift kempen".`)) return;
+  try{ await sendStatus({dates:[today()],duties:['Kempen: '+k.name],kind:'Akui kempen'}); toast('✓ Kempen diakui'); await load(true); return true; }catch(e){ toast(e.message,true); return false; }
 }
 function activeKempen(k){ return KMP().filter(x=>x.from<=k&&k<=x.to); }
 function renderKmp(){
@@ -592,9 +592,11 @@ async function kmpReport(){
     const lines=Object.keys(g).map(id=>`<div class="sum"><span>${esc((P[id]||{}).name||id)}</span><b>${fmt(g[id])} unit</b></div>`).join('');
     gTot+=tot;
     const ack=kmpAck(k);
-    const stt=t<k.from?'<span class="pill new">Akan datang</span>':t>k.to?'<span class="pill na">Tamat</span>':'<span class="pill ok">Aktif</span>';
+    const PS='style="flex:none;align-self:flex-start;width:auto;height:auto;border-radius:999px;padding:3px 10px;display:inline-block"';
+    const stt=t<k.from?`<span class="pill new" ${PS}>Akan datang</span>`:t>k.to?`<span class="pill na" ${PS}>Tamat</span>`:`<span class="pill ok" ${PS}>Aktif</span>`;
     html+=`<div class="card" style="margin-bottom:10px"><div class="sum" style="border:0"><span><b>${esc(k.name)}</b><br><span class="muted" style="font-size:12px">${dmy(k.from)} – ${dmy(k.to)}${k.syarat?' · '+esc(k.syarat):''}</span></span>${stt}</div>
       <div class="sum"><span>Diakui Head</span><b>${ack?'✅ '+esc(ack.by)+' · '+tdm(ack.time):'<span style="color:var(--bad)">Belum diakui</span>'}</b></div>
+      ${!ack&&/head operasi/i.test(staffOf(meName()).role||'')?`<button class="btn sm kmAck" data-id="${esc(k.id)}" style="margin:6px 0">✅ Akui &amp; faham kempen ini</button>`:''}
       ${lines||'<p class="muted" style="font-size:13px">Belum ada gift direkod.</p>'}
       <div class="sum"><span>Jumlah gift</span><b>${fmt(tot)} unit</b></div>
       ${k.trigger?`<div class="sum"><span>${esc(nameOf2(k.trigger))} keluar dalam tempoh</span><b>${fmt(trig)}</b></div>${tot&&trig&&tot!==trig?`<div class="hint warn">Gift (${fmt(tot)}) tak sama dengan ${esc(nameOf2(k.trigger))} keluar (${fmt(trig)}) — semak.</div>`:''}`:''}
@@ -604,6 +606,7 @@ async function kmpReport(){
   html+='<div style="height:12px"></div><button class="btn ghost" id="kmRClose">Tutup</button>';
   $('#sheet').innerHTML=html; $('#kmRClose').onclick=()=>$('#modal').classList.add('hidden');
   if($('#kmRNew')) $('#kmRNew').onclick=kmpNewModal;
+  $$('#sheet .kmAck').forEach(b=>b.onclick=async()=>{ const k=kmpById(b.dataset.id); if(k&&await ackKempen(k)) kmpReport(); });
 }
 
 // ---------------------------------------------------------- SOP: tugasan harian, cuti & serah tugas
@@ -666,7 +669,7 @@ function myTasks(){
       if(st.s==='handed'&&st.to===me) L.push({owner:x.owner,duty:x.duty,k,st,fromOther:true}); });
   });
   // kempen baru yang belum diakui oleh Head operasi
-  if(/head operasi/i.test(staffOf(me).role||'')) KMP().filter(k=>k.to>=today()&&!kmpAck(k)).forEach(k=>L.unshift({owner:me,duty:'__ack',k:today(),st:{s:'today'},kmp:k}));
+  if(/head operasi/i.test(staffOf(me).role||'')) KMP().filter(k=>k.to>=addD(today(),-14)&&!kmpAck(k)).forEach(k=>L.unshift({owner:me,duty:'__ack',k:today(),st:{s:'today'},kmp:k}));
   return L.sort((a,b)=>a.duty==='__ack'?-1:b.duty==='__ack'?1:(a.k<b.k?-1:1));
 }
 function renderTasks(){
