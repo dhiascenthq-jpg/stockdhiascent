@@ -365,7 +365,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v30 · Bahan auto</b></div>
+        <div class="sum"><span>Versi app</span><b>v31 · Return set</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -1123,25 +1123,32 @@ function goRecord(k,id){
 
 // ---------------------------------------------------------- pecahan bauan set / pakej
 const SCENTS=[['roses','Roses'],['black-sweet','Black Sweet'],['amour-luxe','Amour Luxe'],['iron-monarch','Iron Monarch'],['golden-majesty','Golden Majesty']];
-const MIXES=[ // set/pakej yang bauannya ikut pilihan customer
-  {set:'set-sinaran', t:'Set Sinaran', size:'11ml', per:1, note:'Dalam Set Sinaran'},
-  {set:'phero-5in1',  t:'Phero 5 in 1', size:'3ml', per:5, note:'Dalam Phero 5 in 1', even:true}
+const MIXES=[ // set/pakej yang bauannya ikut pilihan customer. fixed = isi tetap (dipulangkan bila set return dibuka)
+  {set:'set-sinaran', t:'Set Sinaran', size:'11ml', per:1, note:'Dalam Set Sinaran', fixed:{'getaran-aura-ga':1,'kasturi-kijang-kk':1}},
+  {set:'phero-5in1',  t:'Phero 5 in 1', size:'3ml', per:5, note:'Dalam Phero 5 in 1', even:true},
+  {set:'kk-5in1',     t:'KK 5 in 1', per:0, note:'Dalam KK 5 in 1', fixed:{'kasturi-kijang-kk':5}}
 ];
 let mix={};  // mix['set-sinaran']={'roses-11ml':2,...}
-const mixOn=()=>['Stock out','Gift kempen'].includes(step.k);
+const isRet=()=>step.k==='Masuk balik';
+const mixOn=()=>['Stock out','Gift kempen','Masuk balik'].includes(step.k);
+const mixAct=m=>Number(qty[m.set]||0)>0&&(m.per>0||isRet());
 const mixNeed=m=>Number(qty[m.set]||0)*m.per;
 const mixSum=m=>Object.values(mix[m.set]||{}).reduce((a,v)=>a+(Number(v)||0),0);
 function renderMix(){
-  const box=$('#mixCard'); const act=mixOn()?MIXES.filter(m=>mixNeed(m)>0):[];
+  const box=$('#mixCard'); const act=mixOn()?MIXES.filter(mixAct):[];
   box.classList.toggle('hidden',!act.length); if(!act.length){ box.innerHTML=''; return; }
-  box.innerHTML='<label class="f">3 · Pecahan bauan (pilihan customer) <span style="color:var(--bad)">*wajib</span></label>'+act.map(m=>{
-    const need=mixNeed(m), got=mixSum(m), M=mix[m.set]||{};
-    return `<div style="margin:8px 0 14px"><div class="sum" style="border:0"><span><b>${m.t} ×${fmt(qty[m.set])}</b> → ${fmt(need)} botol Phero ${m.size}</span>
+  box.innerHTML=(isRet()?'<label class="f">3 · Isi set yang dipulangkan (set dibuka, isi masuk stok semula)</label>':'<label class="f">3 · Pecahan bauan (pilihan customer) <span style="color:var(--bad)">*wajib</span></label>')+act.map(m=>{
+    const need=mixNeed(m), got=mixSum(m), M=mix[m.set]||{}, n=Number(qty[m.set]);
+    const fx=isRet()&&m.fixed?`<div class="hint" style="margin:4px 0">Auto masuk stok: ${Object.entries(m.fixed).map(([id,q])=>esc(nameOf(id))+' '+fmt(q*n)).join(', ')}</div>`:'';
+    if(!m.per) return `<div style="margin:8px 0 14px"><b>${m.t} ×${fmt(n)}</b>${fx}</div>`;
+    return `<div style="margin:8px 0 14px">${fx}<div class="sum" style="border:0"><span><b>${m.t} ×${fmt(qty[m.set])}</b> → ${fmt(need)} botol Phero ${m.size}</span>
       <b class="mixst" data-s="${m.set}" style="color:${got===need?'var(--ok)':'var(--bad)'}">${fmt(got)} / ${fmt(need)}</b></div>
       ${m.even?`<button class="btn ghost sm mixeven" data-s="${m.set}" style="margin-bottom:6px">1 setiap varian (×${fmt(qty[m.set])})</button>`:''}
       ${SCENTS.map(([k,n])=>{ const id=k+'-'+m.size; return `<div class="item" style="padding:6px 0">${pimg(id,'sm')}<div class="nm"><b>${n} ${m.size}</b></div>
         <div class="qty"><button data-a="-" data-s="${m.set}" data-id="${id}">−</button><input type="number" inputmode="numeric" min="0" data-s="${m.set}" data-id="${id}" value="${M[id]||''}" placeholder="0"><button data-a="+" data-s="${m.set}" data-id="${id}">+</button></div></div>`; }).join('')}</div>`;
-  }).join('')+'<p class="muted" style="font-size:12px">Botol ini ditolak dari stok bauan masing-masing (bertanda "dalam set"). Jangan isi lagi di senarai atas.</p>';
+  }).join('')+(isRet()
+    ?'<p class="muted" style="font-size:12px">Isi ini ditambah semula ke stok masing-masing. Kotak Sinaran / kotak 5 in 1 / fridge magnet yang masih elok: Zulima rekod di <b>Terima bahan</b> (nota: dari return set).</p>'
+    :'<p class="muted" style="font-size:12px">Botol ini ditolak dari stok bauan masing-masing (bertanda "dalam set"). Jangan isi lagi di senarai atas.</p>');
   const upd=(sid,id,v)=>{ mix[sid]=mix[sid]||{}; const n=Number(v); if(!v||isNaN(n)||n<=0) delete mix[sid][id]; else mix[sid][id]=n;
     const m=MIXES.find(x=>x.set===sid), st=box.querySelector(`.mixst[data-s="${sid}"]`); const got=mixSum(m), need=mixNeed(m);
     st.textContent=fmt(got)+' / '+fmt(need); st.style.color=got===need?'var(--ok)':'var(--bad)'; };
@@ -1152,7 +1159,11 @@ function renderMix(){
     SCENTS.forEach(([k])=>mix[m.set][k+'-'+m.size]=Number(qty[m.set])); renderMix(); });
 }
 function mixItems(){ const out=[]; if(!mixOn()) return out;
-  MIXES.forEach(m=>{ if(mixNeed(m)>0) Object.entries(mix[m.set]||{}).forEach(([id,q])=>{ if(q>0) out.push({id,qty:q,note:m.note,name:nameOf(id)+' ('+m.note.toLowerCase()+')'}); }); });
+  MIXES.forEach(m=>{ if(!mixAct(m)) return;
+    const note=isRet()?'Dari return '+m.t:m.note;
+    Object.entries(mix[m.set]||{}).forEach(([id,q])=>{ if(q>0) out.push({id,qty:q,note,name:nameOf(id)+' ('+note.toLowerCase()+')'}); });
+    if(isRet()&&m.fixed) Object.entries(m.fixed).forEach(([id,q])=>out.push({id,qty:q*Number(qty[m.set]),note,name:nameOf(id)+' ('+note.toLowerCase()+')'}));
+  });
   return out; }
 
 // bahan yang ditolak automatik (resepi refill / set) — Guna bahan hanya jika rosak
