@@ -365,7 +365,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v31 · Return set</b></div>
+        <div class="sum"><span>Versi app</span><b>v32 · Senarai kemas</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -845,7 +845,8 @@ function itemsFor(kind){
 function renderItems(){
   const q=($('#itemSearch').value||'').toLowerCase();
   const hideAuto=step.k==='Guna bahan'&&!rosakMode;
-  const list=itemsFor(step.kind).filter(x=>(!hideAuto||!AUTO_BAHAN(x.id))&&(!q||x.name.toLowerCase().includes(q)||String(x.group).toLowerCase().includes(q)));
+  const unused=x=>/tidak dipakai|tidak digunakan/i.test(x.name)&&!(Number(x.baki)>0);  // item lama yang tak digunakan lagi
+  const list=itemsFor(step.kind).filter(x=>!unused(x)&&(!hideAuto||!AUTO_BAHAN(x.id))&&(!q||x.name.toLowerCase().includes(q)||String(x.group).toLowerCase().includes(q)));
   let html=step.k==='Guna bahan'?`<div class="hint" style="margin-bottom:10px">${rosakMode
     ?'<b>Mod ROSAK:</b> botol / pati / sticker / kotak set dipaparkan — isi HANYA yang rosak, pecah atau hilang. <button class="btn ghost sm" id="rosakOff" style="margin-top:6px">Kembali ke bahan packing</button>'
     :'Botol, pati, minyak, sticker, kotak AF / Sinaran / 5 in 1 &amp; fridge magnet <b>ditolak automatik</b> — tidak dipaparkan di sini. <button class="btn ghost sm" id="rosakOn" style="margin-top:6px">Ada bahan ROSAK / pecah?</button>'}</div>`:'', grp=null;
