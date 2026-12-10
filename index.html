@@ -365,7 +365,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v32 · Senarai kemas</b></div>
+        <div class="sum"><span>Versi app</span><b>v33 · Cuti Jumaat</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -630,7 +630,8 @@ const meName=()=>store.get('me','');
 const staffOf=n=>(D&&D.staff||[]).find(s=>s.name===n)||{};
 const isHead=n=>/head operasi|admin|pemilik/i.test(staffOf(n).role||'');
 const isOwner=n=>/admin|pemilik/i.test(staffOf(n).role||'');
-function dutyDue(duty,k){ const d=DUTY[duty]; if(!d) return false; if(d.kmp) return activeKempen(k).length>0; return d.weekly!=null?dow(k)===d.weekly:true; }
+const OFF_DAYS=(window.DHIA_CONFIG&&DHIA_CONFIG.OFF_DAYS)||[5]; // hari cuti mingguan (5 = Jumaat)
+function dutyDue(duty,k){ const d=DUTY[duty]; if(!d) return false; if(OFF_DAYS.includes(dow(k))) return false; if(d.kmp) return activeKempen(k).length>0; return d.weekly!=null?dow(k)===d.weekly:true; }
 function stLatest(k,duty){ // status terkini utk (tarikh,tugas)
   const L=(D&&D.sop&&D.sop.status||[]).filter(x=>x.date===k&&x.duty===duty&&x.kind!=='Semakan lengkap');
   return L.sort((a,b)=>a.time<b.time?1:-1)[0]||null;
