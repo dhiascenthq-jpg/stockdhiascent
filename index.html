@@ -365,7 +365,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v34 · Edit kempen</b></div>
+        <div class="sum"><span>Versi app</span><b>v35 · Kempen bertindih</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -524,19 +524,26 @@ async function ackKempen(k){
   if(!confirm(`Akui kempen "${k.name}" (${dmy(k.from)}–${dmy(k.to)})?\nGift: ${k.gifts.map(nameOf2).join(', ')}\n\nSaya faham dan akan pastikan setiap gift keluar direkod di "Gift kempen".`)) return;
   try{ await sendStatus({dates:[today()],duties:['Kempen: '+k.name],kind:'Akui kempen'}); toast('✓ Kempen diakui'); await load(true); return true; }catch(e){ toast(e.message,true); return false; }
 }
+const KMP_GRACE=3; // hari selepas tamat: order dalam tempoh kempen, pos / pack kemudian
 function activeKempen(k){ return KMP().filter(x=>x.from<=k&&k<=x.to); }
+function giftKempen(k){ return KMP().filter(x=>x.from<=k&&k<=addD(x.to,KMP_GRACE)); }  // kempen yang gift-nya mungkin dipack pada tarikh k
 function renderKmp(){
   const show=step.k==='Gift kempen'; $('#kmpCard').classList.toggle('hidden',!show); if(!show) return;
   const d=$('#date').value||today(), sel=$('#kmpSel'), cur=sel.value;
-  const L=KMP().slice().sort((a,b)=>{ const aa=a.from<=d&&d<=a.to, bb=b.from<=d&&d<=b.to; return aa===bb?(a.from<b.from?1:-1):(aa?-1:1); });
-  sel.innerHTML='<option value="">— pilih kempen —</option>'+L.map(k=>`<option value="${esc(k.id)}" ${k.id===cur?'selected':''}>${esc(k.name)} (${dmy(k.from)}–${dmy(k.to)})${k.from<=d&&d<=k.to?' · aktif':''}</option>`).join('');
-  if(!cur){ const a=L.find(k=>k.from<=d&&d<=k.to); if(a) sel.value=a.id; }
+  const rel=k=>k.from<=d&&d<=addD(k.to,KMP_GRACE), on=k=>k.from<=d&&d<=k.to;
+  const L=KMP().slice().sort((a,b)=>{ const aa=rel(a), bb=rel(b); return aa===bb?(a.from<b.from?1:-1):(aa?-1:1); });
+  sel.innerHTML='<option value="">— pilih kempen —</option>'+L.map(k=>`<option value="${esc(k.id)}" ${k.id===cur?'selected':''}>${esc(k.name)} (${dmy(k.from)}–${dmy(k.to)})${on(k)?' · aktif':rel(k)?' · baru tamat':''}</option>`).join('');
+  const nRel=L.filter(rel).length;
+  if(!cur&&nRel===1) sel.value=L.find(rel).id;   // lebih dari satu kempen pada tarikh ini → staf mesti pilih sendiri
   const k=kmpById(sel.value);
   let info='';
   if(k){ info=`<b>${esc(k.name)}</b> · ${dmy(k.from)}–${dmy(k.to)}${k.syarat?' · '+esc(k.syarat):''}<br>Gift: ${k.gifts.map(g=>esc(nameOf2(g))).join(', ')}`;
-    if(d<k.from||d>k.to) info+=`<br><b style="color:var(--bad)">Tarikh ${dmy(d)} di luar tempoh kempen.</b>`;
+    if(d<k.from||d>addD(k.to,KMP_GRACE)) info+=`<br><b style="color:var(--bad)">Tarikh ${dmy(d)} di luar tempoh kempen.</b>`;
+    else if(d>k.to) info+=`<br>Kempen tamat ${dmy(k.to)} — OK jika order dibuat dalam tempoh kempen dan dipos kemudian.`;
     if(k.trigger&&D.sop&&D.sop.done&&D.sop.done[d]&&D.sop.done[d]['Stock out']) info+=`<br>Semak: ${esc(nameOf2(k.trigger))} keluar pada ${dmy(d)} — bandingkan dengan jumlah gift.`;
   }
+  if(nRel>1) info=`<b style="color:var(--warn)">${nRel} kempen pada ${dmy(d)} — pilih ikut order / sesi live customer. Gift kempen berbeza: hantar berasingan, satu kempen satu kali.</b>`+(info?'<br><br>'+info:'');
+  if(k) info+=`<br><span class="muted">Customer tukar gift (cth KK → Phero 3ml)? Isi produk SEBENAR yang diberi, tulis "tukar" dalam nota.</span>`;
   $('#kmpInfo').innerHTML=info||(isOwner(meName())?'Pilih kempen. Tiada? Tekan "+ Kempen baru".':'Pilih kempen. Kempen dicipta oleh Admin — tiada dalam senarai? Hubungi Admin.');
   $('#kmpInfo').classList.toggle('hidden',false);
   $('#kmpNew').classList.toggle('hidden',!isOwner(meName()));
@@ -592,7 +599,7 @@ async function kmpReport(){
     const g={}; let tot=0;
     rows.forEach(r=>{ if(r[3]==='Gift kempen'&&kmpOf(r[8]).toLowerCase()===k.name.toLowerCase()){ g[r[4]]=(g[r[4]]||0)+(Number(r[6])||0); tot+=Number(r[6])||0; } });
     let trig=0; if(k.trigger) rows.forEach(r=>{ if(r[3]==='Stock out'&&r[4]===k.trigger&&r[2]>=k.from&&r[2]<=k.to) trig+=Number(r[6])||0; });
-    const lines=Object.keys(g).map(id=>`<div class="sum"><span>${esc((P[id]||{}).name||id)}</span><b>${fmt(g[id])} unit</b></div>`).join('');
+    const lines=Object.keys(g).map(id=>`<div class="sum"><span>${esc((P[id]||{}).name||id)}${k.gifts.includes(id)?'':' <span class="pill buy" style="flex:none;align-self:center">tukar</span>'}</span><b>${fmt(g[id])} unit</b></div>`).join('');
     gTot+=tot;
     const ack=kmpAck(k);
     const PS='style="flex:none;align-self:flex-start;width:auto;height:auto;border-radius:999px;padding:3px 10px;display:inline-block"';
@@ -636,7 +643,7 @@ const staffOf=n=>(D&&D.staff||[]).find(s=>s.name===n)||{};
 const isHead=n=>/head operasi|admin|pemilik/i.test(staffOf(n).role||'');
 const isOwner=n=>/admin|pemilik/i.test(staffOf(n).role||'');
 const OFF_DAYS=(window.DHIA_CONFIG&&DHIA_CONFIG.OFF_DAYS)||[5]; // hari cuti mingguan (5 = Jumaat)
-function dutyDue(duty,k){ const d=DUTY[duty]; if(!d) return false; if(OFF_DAYS.includes(dow(k))) return false; if(d.kmp) return activeKempen(k).length>0; return d.weekly!=null?dow(k)===d.weekly:true; }
+function dutyDue(duty,k){ const d=DUTY[duty]; if(!d) return false; if(OFF_DAYS.includes(dow(k))) return false; if(d.kmp) return giftKempen(k).length>0; return d.weekly!=null?dow(k)===d.weekly:true; }
 function stLatest(k,duty){ // status terkini utk (tarikh,tugas)
   const L=(D&&D.sop&&D.sop.status||[]).filter(x=>x.date===k&&x.duty===duty&&x.kind!=='Semakan lengkap');
   return L.sort((a,b)=>a.time<b.time?1:-1)[0]||null;
@@ -686,7 +693,7 @@ function renderTasks(){
   $('#taskBadge').innerHTML=(trial()?'<span class="pill new" style="margin-right:4px">Percubaan · wajib 1 Jan 2027</span>':'')+(L.length?`<span class="pill ${late&&!trial()?'neg':'buy'}">${late?late+' tertunggak':'hari ini'}</span>`:'<span class="pill ok">✓ semua lengkap</span>');
   $('#taskList').innerHTML=L.map((t,i)=>{
     if(t.duty==='__ack') return `<div class="task"><div class="m"><b>🎁 Kempen baru: ${esc(t.kmp.name)}</b><span>${dmy(t.kmp.from)}–${dmy(t.kmp.to)}${t.kmp.syarat?' · '+esc(t.kmp.syarat):''} · Gift: ${esc(t.kmp.gifts.map(nameOf2).join(', '))} · oleh ${esc(t.kmp.by)}</span></div><div class="acts"><button class="pri" data-a="ack" data-i="${i}">Akui &amp; faham</button></div></div>`;
-    const d=Object.assign({},DUTY[t.duty]); if(d.kmp) d.t='Gift kempen: '+activeKempen(t.k).map(k=>k.name).join(', ');
+    const d=Object.assign({},DUTY[t.duty]); if(d.kmp) d.t='Gift kempen: '+giftKempen(t.k).map(k=>k.name).join(', ');
     const lbl=t.k===today()?'hari ini':dmy(t.k)+' ('+['Ahd','Isn','Sel','Rab','Kha','Jum','Sab'][dow(t.k)]+')';
     const sub=t.fromOther?`Diserah oleh ${esc(t.owner)} (${esc(t.st.kind)})`:t.st.s==='today'?'Isi sebelum balik':'Belum diisi — tertunggak';
     let acts='';
