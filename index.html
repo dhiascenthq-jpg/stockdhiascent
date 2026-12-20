@@ -365,7 +365,7 @@ input[type=date].input{min-width:0;-webkit-appearance:none;appearance:none;min-h
       <div class="card">
         <div class="sum"><span>Nama</span><b id="meName">—</b></div>
         <div class="sum"><span>Data dikemas kini</span><b id="meSync">—</b></div>
-        <div class="sum"><span>Versi app</span><b>v33 · Cuti Jumaat</b></div>
+        <div class="sum"><span>Versi app</span><b>v34 · Edit kempen</b></div>
         <div style="height:8px"></div>
         <a class="btn ghost" href="sop.html" style="display:flex;align-items:center;justify-content:center;text-decoration:none">📘 Rujukan SOP (grafik)</a>
         <div style="height:8px"></div>
@@ -541,37 +541,40 @@ function renderKmp(){
   $('#kmpInfo').classList.toggle('hidden',false);
   $('#kmpNew').classList.toggle('hidden',!isOwner(meName()));
 }
-function kmpNewModal(){
-  const P=(D.produk||[]);
-  $('#sheet').innerHTML=`<h2>Kempen baru</h2><p class="muted" style="margin-top:-6px">Contoh: Beli Set Sinaran free Sabun Segak</p>
-    <label class="f">Nama kempen</label><input id="kmName" class="input" placeholder="cth: Sinaran Free Sabun Dis">
+function kmpNewModal(edit){
+  const P=(D.produk||[]), k=edit||null, E=v=>esc(v||'');
+  $('#sheet').innerHTML=`<h2>${k?'Edit kempen':'Kempen baru'}</h2><p class="muted" style="margin-top:-6px">${k?'Nama kempen tidak boleh ditukar (rekod gift merujuk nama ini).':'Contoh: Beli Set Sinaran free Sabun Segak'}</p>
+    <label class="f">Nama kempen</label><input id="kmName" class="input" placeholder="cth: Sinaran Free Sabun Dis" value="${k?E(k.name):''}" ${k?'disabled':''}>
     <div style="height:10px"></div>
-    <div class="row"><div><label class="f">Mula</label><input id="kmFrom" type="date" class="input" value="${today()}"></div>
-      <div><label class="f">Tamat</label><input id="kmTo" type="date" class="input" value="${today()}"></div></div>
+    <div class="row"><div><label class="f">Mula</label><input id="kmFrom" type="date" class="input" value="${k?k.from:today()}"></div>
+      <div><label class="f">Tamat</label><input id="kmTo" type="date" class="input" value="${k?k.to:today()}"></div></div>
     <div style="height:10px"></div>
-    <label class="f">Syarat (pilihan)</label><input id="kmSyarat" class="input" placeholder="cth: Beli 1 Set Sinaran">
+    <label class="f">Syarat (pilihan)</label><input id="kmSyarat" class="input" placeholder="cth: Beli 1 Set Sinaran" value="${k?E(k.syarat):''}">
     <div style="height:10px"></div>
     <label class="f">Produk yang dibeli (pilihan — untuk semak jumlah gift)</label>
-    <select id="kmTrig" class="input"><option value="">— tiada —</option>${P.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select>
+    <select id="kmTrig" class="input"><option value="">— tiada —</option>${P.map(x=>`<option value="${esc(x.id)}" ${k&&k.trigger===x.id?'selected':''}>${esc(x.name)}</option>`).join('')}</select>
     <div style="height:10px"></div>
     <label class="f">Produk gift (free)</label>
-    <div id="kmGifts">${P.filter(x=>!/ikut order/i.test(x.group)).map(x=>`<label class="sum" style="cursor:pointer"><span>${esc(x.name)}</span><input type="checkbox" value="${esc(x.id)}"></label>`).join('')}</div>
+    <div id="kmGifts">${P.filter(x=>!/ikut order/i.test(x.group)).map(x=>`<label class="sum" style="cursor:pointer"><span>${esc(x.name)}</span><input type="checkbox" value="${esc(x.id)}" ${k&&k.gifts.includes(x.id)?'checked':''}></label>`).join('')}</div>
     <div style="height:10px"></div>
-    <label class="f">Nota (pilihan)</label><input id="kmNote" class="input" placeholder="cth: Arahan Dato, had 100 unit">
+    <label class="f">Nota (pilihan)</label><input id="kmNote" class="input" placeholder="cth: Arahan Dato, had 100 unit" value="${k?E(String(k.note||'').replace(/\s*·?\s*Diedit oleh .*$/,'')):''}">
     <div style="height:14px"></div>
-    <button class="btn" id="kmSend">Cipta kempen</button><div style="height:8px"></div>
+    <button class="btn" id="kmSend">${k?'Simpan perubahan':'Cipta kempen'}</button><div style="height:8px"></div>
     <button class="btn ghost" id="kmBack">Kembali</button>`;
   $('#modal').classList.remove('hidden');
-  $('#kmBack').onclick=()=>$('#modal').classList.add('hidden');
+  $('#kmBack').onclick=()=>{ if(k) kmpReport(); else $('#modal').classList.add('hidden'); };
   $('#kmSend').onclick=async()=>{
     const gifts=$$('#kmGifts input:checked').map(x=>x.value);
-    const o={name:$('#kmName').value.trim(),from:$('#kmFrom').value,to:$('#kmTo').value,syarat:$('#kmSyarat').value,trigger:$('#kmTrig').value,gifts,note:$('#kmNote').value,by:meName()};
+    const o={name:k?k.name:$('#kmName').value.trim(),from:$('#kmFrom').value,to:$('#kmTo').value,syarat:$('#kmSyarat').value,trigger:$('#kmTrig').value,gifts,note:$('#kmNote').value,by:meName()};
+    if(k) o.id=k.id;
     if(!o.name) return toast('Isi nama kempen',true);
     if(!gifts.length) return toast('Pilih produk gift',true);
     if(!o.from||!o.to||o.to<o.from) return toast('Semak tarikh',true);
     const b=$('#kmSend'); b.disabled=true; b.innerHTML='<span class="spin"></span>Menyimpan…';
-    try{ const j=await call('kempen',o); $('#modal').classList.add('hidden'); toast('✓ Kempen dicipta — Zulima akan diminta akui'); await load(true); $('#kmpSel').value=j.result.id; renderKmp(); }
-    catch(e){ b.disabled=false; b.textContent='Cuba lagi'; toast(e.message,true); }
+    try{ const j=await call('kempen',o);
+      if(k){ toast('✓ Kempen dikemas kini'); await load(true); kmpReport(); }
+      else { $('#modal').classList.add('hidden'); toast('✓ Kempen dicipta — Zulima akan diminta akui'); await load(true); $('#kmpSel').value=j.result.id; renderKmp(); } }
+    catch(e){ b.disabled=false; b.textContent='Cuba lagi'; toast(/tidak dikenali|Nama kempen sudah wujud/i.test(e.message)&&k?'Edit perlu Apps Script terkini — minta Admin deploy Code.gs baru':e.message,true); }
   };
 }
 async function kmpReport(){
@@ -595,6 +598,7 @@ async function kmpReport(){
     const PS='style="flex:none;align-self:flex-start;width:auto;height:auto;border-radius:999px;padding:3px 10px;display:inline-block"';
     const stt=t<k.from?`<span class="pill new" ${PS}>Akan datang</span>`:t>k.to?`<span class="pill na" ${PS}>Tamat</span>`:`<span class="pill ok" ${PS}>Aktif</span>`;
     html+=`<div class="card" style="margin-bottom:10px"><div class="sum" style="border:0"><span><b>${esc(k.name)}</b><br><span class="muted" style="font-size:12px">${dmy(k.from)} – ${dmy(k.to)}${k.syarat?' · '+esc(k.syarat):''}</span></span>${stt}</div>
+      ${isOwner(meName())?`<button class="btn ghost sm kmEdit" data-id="${esc(k.id)}" style="margin:2px 0 6px">✏️ Edit kempen (tarikh, syarat, gift)</button>`:''}
       <div class="sum"><span>Diakui Head</span><b>${ack?'✅ '+esc(ack.by)+' · '+tdm(ack.time):'<span style="color:var(--bad)">Belum diakui</span>'}</b></div>
       ${!ack&&/head operasi/i.test(staffOf(meName()).role||'')?`<button class="btn sm kmAck" data-id="${esc(k.id)}" style="margin:6px 0">✅ Akui &amp; faham kempen ini</button>`:''}
       ${lines||'<p class="muted" style="font-size:13px">Belum ada gift direkod.</p>'}
@@ -605,7 +609,8 @@ async function kmpReport(){
   if(L.length) html+=`<div class="sum"><span><b>Jumlah gift semua kempen</b></span><b>${fmt(gTot)} unit</b></div><p class="muted" style="font-size:11px;margin-top:6px">Kos &amp; margin dikira oleh Finance berdasarkan kuantiti ini.</p>`;
   html+='<div style="height:12px"></div><button class="btn ghost" id="kmRClose">Tutup</button>';
   $('#sheet').innerHTML=html; $('#kmRClose').onclick=()=>$('#modal').classList.add('hidden');
-  if($('#kmRNew')) $('#kmRNew').onclick=kmpNewModal;
+  if($('#kmRNew')) $('#kmRNew').onclick=()=>kmpNewModal();
+  $$('#sheet .kmEdit').forEach(b=>b.onclick=()=>{ const k=kmpById(b.dataset.id); if(k) kmpNewModal(k); });
   $$('#sheet .kmAck').forEach(b=>b.onclick=async()=>{ const k=kmpById(b.dataset.id); if(k&&await ackKempen(k)) kmpReport(); });
 }
 
@@ -1486,7 +1491,7 @@ $('#histMonth').onchange=()=>{ $('#histDate').value=''; histShow=40; renderLog()
 $('#histClear').onclick=()=>{ histWho=''; $('#histStep').value=''; $('#histMonth').value=''; $('#histDate').value=''; $('#histQ').value=''; histShow=40; renderLog(); };
 $('#histQ').oninput=()=>{histShow=40; renderLog();};
 $('#leaveBtn').onclick=()=>leaveModal();
-$('#kmpNew').onclick=kmpNewModal;
+$('#kmpNew').onclick=()=>kmpNewModal();
 $('#kmpSel').onchange=renderKmp;
 $('#kmpReportBtn').onclick=kmpReport;
 $('#date').addEventListener('change',()=>{ renderSteps(); });

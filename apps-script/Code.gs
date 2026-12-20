@@ -47,7 +47,7 @@ function handle_(p) {
       case 'reqstatus':return json_({ ok: true, result: setReqStatus_(p) });
       case 'admin':  checkAdmin_(p.adminPin); return json_({ ok: true });
       case 'undo': return json_({ ok: true, result: undo_(p) });
-      case 'kempen': return json_({ ok: true, result: createKempen_(p) });
+      case 'kempen': return json_({ ok: true, result: p.id ? updateKempen_(p) : createKempen_(p) });
       case 'status': return json_({ ok: true, result: setStatus_(p) });
       case 'history':return json_({ ok: true, history: getHistory_(p) });
       case 'dash':   checkAdmin_(p.adminPin); return json_({ ok: true, dash: getDash_(p) });
@@ -269,6 +269,33 @@ function getKempen_(ss) {
     by: String(r[7] || ''), note: String(r[9] || '')
   }));
 }
+// Edit kempen (Admin sahaja). Nama tidak boleh ditukar — rekod gift merujuk nama kempen.
+function updateKempen_(p) {
+  const by = String(p.by || '').trim();
+  const st = ss_().getSheetByName('Staff').getRange('A2:B40').getValues().find(r => r[0] === by);
+  if (!st || !/admin|pemilik/i.test(String(st[1]))) throw new Error('Hanya Admin boleh edit kempen');
+  const d = x => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(x || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+  const from = d(p.from), to = d(p.to);
+  if (!from || !to) throw new Error('Isi tarikh mula & tamat');
+  if (to < from) throw new Error('Tarikh tamat sebelum tarikh mula');
+  const gifts = (p.gifts || []).map(String).filter(Boolean);
+  if (!gifts.length) throw new Error('Pilih produk gift');
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const sh = ss_().getSheetByName('Kempen');
+    const ids = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues();
+    const i = ids.findIndex(r => String(r[0]) === String(p.id));
+    if (i < 0) throw new Error('Kempen tidak dijumpai');
+    const row = i + 2;
+    const stamp = Utilities.formatDate(new Date(), TZ, 'dd/MM HH:mm');
+    sh.getRange(row, 3, 1, 5).setValues([[from, to, String(p.syarat || '').slice(0, 120), String(p.trigger || ''), gifts.join(', ')]]);
+    sh.getRange(row, 3, 1, 2).setNumberFormat('yyyy-mm-dd');
+    const note = [String(p.note || '').slice(0, 200), 'Diedit oleh ' + by + ' ' + stamp].filter(Boolean).join(' · ');
+    sh.getRange(row, 10).setValue(note);
+    return { id: p.id, updated: true };
+  } finally { lock.releaseLock(); }
+}
+
 function createKempen_(p) {
   const by = String(p.by || '').trim();
   const st = ss_().getSheetByName('Staff').getRange('A2:B30').getValues().find(r => r[0] === by);
